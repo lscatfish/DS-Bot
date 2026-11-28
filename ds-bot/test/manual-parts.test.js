@@ -16,8 +16,9 @@ const validNote = NOTE_SECTIONS.map(name => `## ${name}\n- note`).join('\n\n')
 const lastText = call => (call.messages.at(-1)?.content ?? []).map(block => block.text ?? '').join('')
 
 // Kai's chat is part `s1`, on a model route; a move makes `s2`. The model answers a note
-// request with `note`: a complete note unless the test says otherwise.
-function makeHarness({ messages = [user('u1', 'Port the parser')], services = {}, note } = {}) {
+// request with `note`: a complete note unless the test says otherwise. `events` replaces
+// the part's log.
+function makeHarness({ messages = [user('u1', 'Port the parser')], services = {}, note, events } = {}) {
   const warnings = []
   const followed = []
   const created = []
@@ -74,7 +75,7 @@ function makeHarness({ messages = [user('u1', 'Port the parser')], services = {}
     },
     groupSessionsOf: () => [],
     // The part's log, newest first: one exchange that had its answer.
-    eventsBackwards: async function* (_sessionId, _signal, _pages, scan) {
+    eventsBackwards: events ?? async function* (_sessionId, _signal, _pages, scan) {
       yield { type: 'assistant/message', seq: 2, time: 2, data: { message: { role: 'assistant', content: [{ type: 'text', text: 'Parser ported.' }] } } }
       yield { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Port the parser' }] } }
       if (scan) scan.complete = true
@@ -153,6 +154,22 @@ test('a blank new session moves the same way and carries nothing', async () => {
   assert.deepEqual(run.noteCalls, [])
   // Nothing is marked for delivery again after a restart: there is nothing to deliver.
   assert.equal(run.rt.state.switching.s1, undefined)
+})
+
+test('a part in which nothing arrived yet is already new, and does not move', async () => {
+  // What DS Bot opens a part with, a checkpoint, and the Bot's answer to the handoff: no news.
+  const run = makeHarness({ events: async function* () {
+    yield { type: 'assistant/message', seq: 4, time: 4, data: { message: { role: 'assistant', content: [{ type: 'text', text: 'Noted. I have my handoff note and carry on from here.' }] } } }
+    yield { type: 'user/message', seq: 3, time: 3, data: { source: { kind: 'compact-checkpoint', compactionId: 'c1' }, content: [{ type: 'text', text: 'This is an automatically generated checkpoint condensing an earlier span of the conversation.' }] } }
+    yield { type: 'user/message', seq: 2, time: 2, data: { source: { kind: 'bot', form: 'relay', role: 'handoff', senderName: 'DS Bot', handoff: true }, content: [{ type: 'text', text: '[Handoff · part 2]' }] } }
+    yield { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'ds-bot-own-memory', form: 'snapshot' }, content: [{ type: 'text', text: '## Your memory' }] } }
+  } })
+  const fresh = error => error?.code === 'bot/fresh' && /already new/.test(error.message)
+  await assert.rejects(run.rt.newPart('s1'), fresh)
+  await assert.rejects(run.rt.newPart('s1', { blank: true }), fresh)
+  assert.equal(run.bot.sessionId, 's1')
+  assert.deepEqual(run.noteCalls, [])
+  assert.deepEqual(run.created, [])
 })
 
 test('a new session is refused while the Bot works, and the part stays', async () => {

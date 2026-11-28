@@ -2115,6 +2115,8 @@ export function install(rt) {
   const readOnly = () => rt.readOnly() !== undefined
 
   const WAKING_KINDS = new Set(['user', REPLY_KIND, 'schedule', 'tool-jobs', 'subagent-settled', 'agent-message'])
+  // Relays DS Bot opens a part with; none of them is news to the Bot.
+  const OPENING_ROLES = ['kickoff', 'goal', 'task-handoff']
   const isSilentSource = isSilentBotSource
   const isWakingSource = source => source != null
     && !isContextOnlySource(source)
@@ -4879,11 +4881,27 @@ export function install(rt) {
     if (id !== undefined && !rt.isBotSession?.(id) && rt.roomOf?.(id) === undefined) forgetSessionParts(id)
   })
 
+  // Whether anything reached this part since it opened: a message from the user or
+  // another Bot, a group round, a reminder, or the Bot acting on one of them. What DS Bot
+  // opens a part with does not count — the handoff package, a group's kickoff, a goal post,
+  // the notice that a turn moved to the background — nor the checkpoint or the Bot's fixed
+  // answer to the handoff, so a part that was just started anew or condensed stays new.
+  async function partHasArrived(agent) {
+    for await (const event of rt.eventsBackwards(agent.id, AbortSignal.timeout(HANDOFF_READ_MS), HISTORY_SCAN_PAGES, {})) {
+      const source = event.data?.source
+      if (event.type === 'tool/call') return true
+      if (event.type === 'assistant/message' && textOf(event.data?.message?.content).trim() !== HANDOFF_ACK) return true
+      if (event.type === 'user/message' && isWakingSource(source) && source.handoff !== true && !OPENING_ROLES.includes(source.role)) return true
+    }
+    return false
+  }
+
   // "New session" in a Bot's chat: the user's own move to a fresh part. The model writes
   // the handoff note first, as it does when a long part moves on; without a usable note
   // the fresh part opens with the handoff package alone. `blank` moves the same way and
   // the fresh part opens with nothing. Either way the part it replaces is archived,
-  // which stops what runs in it, so a Bot that works starts no new part. A member's
+  // which stops what runs in it, so a Bot that works starts no new part; and a part in
+  // which nothing arrived yet is already new, so it does not move. A member's
   // conversation in a group moves the handoff way only.
   async function newPart(sessionId, { blank = false } = {}) {
     await rt.load()
@@ -4897,6 +4915,9 @@ export function install(rt) {
     const jobs = rt.runningJobs?.(sessionId)
     if (!isAgentIdle(agent) || rt.hasSubagents?.(sessionId) === true || rt.waitsForApproval?.(sessionId) === true || !Array.isArray(jobs) || jobs.length > 0) {
       throw Object.assign(new Error('The Bot is working; wait for it to finish or stop it first'), { code: 'bot/busy' })
+    }
+    if (!await partHasArrived(agent)) {
+      throw Object.assign(new Error('This conversation is already new: nothing has arrived in it since it started'), { code: 'bot/fresh' })
     }
     if (await startSwitch(agent, { manual: true, idle: true, ...(blank ? { blank: true } : {}) }) !== true) {
       throw Object.assign(new Error('The new session did not start; the Bot stays in its current one'), { code: 'bot/failed' })

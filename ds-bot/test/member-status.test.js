@@ -22,7 +22,7 @@ runInNewContext(bundle.outputFiles[0].text, {
     return platform[name]
   },
 })
-const { busyMembers, summaryText, MemberDock, MemberState, StopMemberWork, StopRoomWork, memberWork, roomApprovals } = module.exports
+const { busyMembers, summaryText, MemberDock, MemberState, MembersHead, StopMemberWork, StopRoomWork, memberWork, newPartsResultLines, roomApprovals, startNewParts } = module.exports
 // Values from the bundle's realm compare by content only.
 const plain = value => JSON.parse(JSON.stringify(value))
 // The dock's capsule in an element tree.
@@ -122,6 +122,34 @@ test('a failed stop of a group\'s work is reported', async () => {
   button.props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(reported, [['connection lost', 'stop']])
+})
+// "New session for all": every member's conversation in the group starts a fresh part. A
+// member still working keeps its conversation and is named; one already new is counted.
+test('"New session for all" starts a fresh part for every member and reports the rest', async () => {
+  const room = team.roomsById.r1
+  const members = room.members.map(id => team.byId[id])
+  const calls = []
+  const actions = { startNewPart: (botId, { roomId }) => {
+    calls.push([botId, roomId])
+    if (botId === 'b') return Promise.reject(Object.assign(new Error('The Bot is working'), { code: 'bot/busy' }))
+    if (botId === 'c') return Promise.reject(Object.assign(new Error('already new'), { code: 'bot/fresh' }))
+    return Promise.resolve(true)
+  } }
+  const result = await startNewParts(members, room.id, actions)
+  assert.deepEqual(calls, [['a', 'r1'], ['b', 'r1'], ['c', 'r1'], ['d', 'r1']])
+  assert.deepEqual(plain(result), { moved: 2, fresh: 1, kept: ['Flint'] })
+  assert.deepEqual(plain(newPartsResultLines(result)), ['New session started for 2 members', '1 members were already new', 'Flint kept their conversation'])
+  assert.deepEqual(plain(newPartsResultLines({ moved: 4, fresh: 0, kept: [] })), ['New session started for 4 members'])
+  // The head shows the button beside Stop all; read-only, it shows the title and Stop all only.
+  const head = MembersHead({ title: 'Members · 4', room, members, entries: [], roster: team, actions })
+  const button = head.children[0].children[1].children[0]
+  assert.equal(button.children[0], 'New session for all')
+  assert.equal(button.props['aria-label'], 'Start a new session in this group for every member')
+  button.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls.length, 8)
+  const readOnly = MembersHead({ title: 'Members · 4', room, members, entries: [], roster: { ...team, readOnly: true }, actions })
+  assert.deepEqual(readOnly.children.map(child => child.props?.className), ['bt-members-head'])
 })
 // The capsule's label and what a click on it asks for.
 const dock = (sessionId, work) => {

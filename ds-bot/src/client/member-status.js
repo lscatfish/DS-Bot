@@ -264,6 +264,53 @@ export function NewMemberPart({ entry, bot, room, roster, actions }) {
   return h('button', { type: 'button', className: 'bt-member-stop', disabled: starting, 'aria-label': label, title: label, onClick: start }, started ? t('Started') : t('New session'))
 }
 
+// "New session for all": every member's conversation in this group starts a fresh part
+// with a handoff, for a group whose work is done. The host refuses a member that works
+// here and one whose conversation is already new; both are counted, not started.
+export async function startNewParts(members, roomId, actions) {
+  const outcomes = await Promise.allSettled(members.map(member => Promise.resolve().then(() => actions.startNewPart(member.id, { roomId }))))
+  const kept = []
+  let fresh = 0
+  outcomes.forEach((outcome, index) => {
+    if (outcome.status === 'fulfilled') return
+    if (outcome.reason?.code === 'bot/fresh') fresh += 1
+    else kept.push(members[index].name)
+  })
+  return { moved: members.length - fresh - kept.length, fresh, kept }
+}
+
+// What "New session for all" did, one line per fact.
+export const newPartsResultLines = ({ moved, fresh, kept }) => [
+  t('New session started for {count} members', { count: moved }),
+  ...(fresh > 0 ? [t('{count} members were already new', { count: fresh })] : []),
+  ...(kept.length > 0 ? [t('{names} kept their conversation', { names: kept.join(', ') })] : []),
+]
+
+// The head of a group's member list: its count, "New session for all", and Stop all;
+// under it, what the last "New session for all" did.
+export function MembersHead({ title, room, members, entries, roster, actions }) {
+  const [starting, setStarting] = useState(false)
+  const [result, setResult] = useState(null)
+  if (roster?.readOnly || typeof actions.startNewPart !== 'function' || members.length === 0) {
+    return h(Fragment, null,
+      h('div', { className: 'bt-members-head' }, h('div', { className: 'bt-section-title' }, title), h(StopRoomWork, { room, entries, actions })))
+  }
+  const start = async () => {
+    setStarting(true)
+    setResult(await startNewParts(members, room.id, actions))
+    setStarting(false)
+  }
+  const label = t('Start a new session in this group for every member')
+  return h(Fragment, null,
+    h('div', { className: 'bt-members-head' },
+      h('div', { className: 'bt-section-title' }, title),
+      h('div', { className: 'bt-actions' },
+        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: starting, 'aria-label': label, title: label, onClick: start }, t('New session for all')),
+        h(StopRoomWork, { room, entries, actions }))),
+    result === null ? null : h('div', { className: 'bt-members-result', role: 'status' },
+      newPartsResultLines(result).map(line => h('div', { key: line }, line))))
+}
+
 // The group's work stops all at once from its details: DSH's own stop reaches only the
 // round, and a member the round moved on from keeps working.
 export function StopRoomWork({ room, entries, actions }) {
@@ -354,9 +401,10 @@ export const MEMBER_CSS = `
 .bt-members{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
 .bt-members-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .bt-members-head>.bt-section-title{margin:0}
-/* The button hangs over the title's line, so the list below does not move when it appears. */
-.bt-members-head>.bt-soft-sm{margin:-6px 0}
-.bt-members-head>.bt-soft-sm:disabled{opacity:.5;cursor:default}
+/* The buttons hang over the title's line, so the list below does not move when they appear. */
+.bt-members-head .bt-soft-sm{margin:-6px 0}
+.bt-members-head .bt-soft-sm:disabled{opacity:.5;cursor:default}
+.bt-members-result{margin:-2px 0 6px;padding:0 8px;font-size:12px;line-height:17px;color:var(--bt-ink-2)}
 .bt-member{display:flex;flex-direction:column;border-radius:12px;animation:bt-rise .18s ease-out backwards}
 .bt-member-row{position:relative;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 8px;border-radius:12px;transition:background-color .12s ease}
 .bt-member-row:hover{background:var(--bt-hover)}

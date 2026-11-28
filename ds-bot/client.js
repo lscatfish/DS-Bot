@@ -1986,6 +1986,12 @@ var JA = {
   "Move to background and start anew": "バックグラウンドへ移して新しく始める",
   "Wait": "待つ",
   "Continue this task…": "このタスクを続ける…",
+  "This conversation is already new: nothing has arrived in it since it started": "この会話はすでに新しいものです。始まってから何も届いていません",
+  "New session for all": "全メンバーの新しいセッション",
+  "Start a new session in this group for every member": "このグループの全メンバーの会話を新しいセッションにする",
+  "New session started for {count} members": "{count} 人のメンバーの新しいセッションを開始しました",
+  "{count} members were already new": "{count} 人のメンバーはすでに新しいセッションでした",
+  "{names} kept their conversation": "{names} は会話を変えませんでした",
   "Moving…": "移動中…",
   "Move current work to background": "現在の作業をバックグラウンドへ移動",
   "Answer or dismiss the open card first": "先に開いているカードに回答するか閉じてください",
@@ -5686,6 +5692,12 @@ var KO = {
   "Move to background and start anew": "백그라운드로 옮기고 새로 시작",
   "Wait": "기다리기",
   "Continue this task…": "이 작업 계속하기…",
+  "This conversation is already new: nothing has arrived in it since it started": "이 대화는 이미 새 세션입니다. 시작된 이후 새 메시지가 도착하지 않았습니다",
+  "New session for all": "전체 새 세션",
+  "Start a new session in this group for every member": "이 그룹의 모든 멤버에 대해 새 세션 시작",
+  "New session started for {count} members": "{count}명의 멤버에 대해 새 세션을 시작했습니다",
+  "{count} members were already new": "{count}명의 멤버는 이미 새 세션이었습니다",
+  "{names} kept their conversation": "{names}은(는) 기존 세션을 유지했습니다",
   "Moving…": "이동 중…",
   "Move current work to background": "현재 작업을 백그라운드로 옮기기",
   "Answer or dismiss the open card first": "열려 있는 카드에 먼저 응답하거나 닫아 주세요",
@@ -9389,6 +9401,12 @@ var ES = {
   "Move to background and start anew": "Pasar a segundo plano y empezar de nuevo",
   "Wait": "Esperar",
   "Continue this task…": "Continuar esta tarea…",
+  "This conversation is already new: nothing has arrived in it since it started": "Esta conversación ya es nueva: no ha llegado nada desde que empezó",
+  "New session for all": "Sesión nueva para todos",
+  "Start a new session in this group for every member": "Iniciar una sesión nueva en este grupo para cada miembro",
+  "New session started for {count} members": "Sesión nueva iniciada para {count} miembros",
+  "{count} members were already new": "{count} miembros ya tenían una sesión nueva",
+  "{names} kept their conversation": "{names} conservaron su conversación",
   "Moving…": "Moviendo…",
   "Move current work to background": "Pasar el trabajo actual a segundo plano",
   "Answer or dismiss the open card first": "Responde o cierra primero la tarjeta abierta",
@@ -13050,6 +13068,12 @@ var FR = {
   "Move to background and start anew": "Mettre en arrière-plan et repartir à neuf",
   "Wait": "Attendre",
   "Continue this task…": "Continuer cette tâche…",
+  "This conversation is already new: nothing has arrived in it since it started": "Cette conversation est déjà nouvelle : rien n’y est arrivé depuis son début",
+  "New session for all": "Nouvelle session pour tous",
+  "Start a new session in this group for every member": "Démarrer une nouvelle session dans ce groupe pour chaque membre",
+  "New session started for {count} members": "Nouvelle session démarrée pour {count} membres",
+  "{count} members were already new": "{count} membres avaient déjà une session nouvelle",
+  "{names} kept their conversation": "{names} ont gardé leur conversation",
   "Moving…": "Déplacement…",
   "Move current work to background": "Déplacer le travail en cours en arrière-plan",
   "Answer or dismiss the open card first": "Répondez ou fermez d’abord la carte ouverte",
@@ -16750,6 +16774,12 @@ var DE = {
   "Move to background and start anew": "In den Hintergrund schieben und neu beginnen",
   "Wait": "Warten",
   "Continue this task…": "Diese Aufgabe fortsetzen…",
+  "This conversation is already new: nothing has arrived in it since it started": "Diese Unterhaltung ist bereits neu: Seit ihrem Start ist nichts eingetroffen",
+  "New session for all": "Neue Sitzung für alle",
+  "Start a new session in this group for every member": "In dieser Gruppe für jedes Mitglied eine neue Sitzung starten",
+  "New session started for {count} members": "Neue Sitzung für {count} Mitglieder gestartet",
+  "{count} members were already new": "{count} Mitglieder waren bereits neu",
+  "{names} kept their conversation": "{names} behalten ihre Unterhaltung",
   "Moving…": "Wird verschoben…",
   "Move current work to background": "Aktuelle Arbeit in den Hintergrund verschieben",
   "Answer or dismiss the open card first": "Beantworte oder schließe zuerst die offene Karte",
@@ -20531,6 +20561,12 @@ var ZH = {
   "Move to background and start anew": "转到后台，然后换新的一段",
   "Wait": "等它做完",
   "Continue this task…": "继续这个任务…",
+  "This conversation is already new: nothing has arrived in it since it started": "这段会话已经是新的：开出来以后还没有新消息进来",
+  "New session for all": "全部开新会话",
+  "Start a new session in this group for every member": "给本群每个成员的会话都换新的一段",
+  "New session started for {count} members": "已为 {count} 个成员开新会话",
+  "{count} members were already new": "{count} 个成员的会话本来就是新的，没有动",
+  "{names} kept their conversation": "{names} 没有换",
   "Moving…": "正在转后台…",
   "Move current work to background": "将当前工作转到后台",
   "Answer or dismiss the open card first": "请先回复或关闭当前卡片",
@@ -21902,7 +21938,7 @@ ${REST_NOTE}`);
 
 // src/client/api.js
 var ROUTE = "api/bot";
-var REFUSALS = /* @__PURE__ */ new Set(["bot/refused", "bot/invalid", "bot/read-only", "bot/not-found", "bot/browser-off"]);
+var REFUSALS = /* @__PURE__ */ new Set(["bot/refused", "bot/invalid", "bot/read-only", "bot/not-found", "bot/browser-off", "bot/fresh"]);
 var call = async (endpoint, payload, signal) => {
   let response;
   try {
@@ -48448,6 +48484,59 @@ function NewMemberPart({ entry, bot, room: room2, roster, actions }) {
   const label = t("Start a new session for {name} in this group", { name: bot.name });
   return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: starting, "aria-label": label, title: label, onClick: start }, started ? t("Started") : t("New session"));
 }
+async function startNewParts(members, roomId, actions) {
+  const outcomes = await Promise.allSettled(members.map((member) => Promise.resolve().then(() => actions.startNewPart(member.id, { roomId }))));
+  const kept = [];
+  let fresh = 0;
+  outcomes.forEach((outcome, index) => {
+    if (outcome.status === "fulfilled") return;
+    if (outcome.reason?.code === "bot/fresh") fresh += 1;
+    else kept.push(members[index].name);
+  });
+  return { moved: members.length - fresh - kept.length, fresh, kept };
+}
+var newPartsResultLines = ({ moved, fresh, kept }) => [
+  t("New session started for {count} members", { count: moved }),
+  ...fresh > 0 ? [t("{count} members were already new", { count: fresh })] : [],
+  ...kept.length > 0 ? [t("{names} kept their conversation", { names: kept.join(", ") })] : []
+];
+function MembersHead({ title, room: room2, members, entries: entries2, roster, actions }) {
+  const [starting, setStarting] = (0, import_react42.useState)(false);
+  const [result, setResult] = (0, import_react42.useState)(null);
+  if (roster?.readOnly || typeof actions.startNewPart !== "function" || members.length === 0) {
+    return (0, import_react42.createElement)(
+      import_react42.Fragment,
+      null,
+      (0, import_react42.createElement)("div", { className: "bt-members-head" }, (0, import_react42.createElement)("div", { className: "bt-section-title" }, title), (0, import_react42.createElement)(StopRoomWork, { room: room2, entries: entries2, actions }))
+    );
+  }
+  const start = async () => {
+    setStarting(true);
+    setResult(await startNewParts(members, room2.id, actions));
+    setStarting(false);
+  };
+  const label = t("Start a new session in this group for every member");
+  return (0, import_react42.createElement)(
+    import_react42.Fragment,
+    null,
+    (0, import_react42.createElement)(
+      "div",
+      { className: "bt-members-head" },
+      (0, import_react42.createElement)("div", { className: "bt-section-title" }, title),
+      (0, import_react42.createElement)(
+        "div",
+        { className: "bt-actions" },
+        (0, import_react42.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: starting, "aria-label": label, title: label, onClick: start }, t("New session for all")),
+        (0, import_react42.createElement)(StopRoomWork, { room: room2, entries: entries2, actions })
+      )
+    ),
+    result === null ? null : (0, import_react42.createElement)(
+      "div",
+      { className: "bt-members-result", role: "status" },
+      newPartsResultLines(result).map((line) => (0, import_react42.createElement)("div", { key: line }, line))
+    )
+  );
+}
 function StopRoomWork({ room: room2, entries: entries2, actions }) {
   const [stopping, setStopping] = (0, import_react42.useState)(false);
   if (!entries2.some((entry) => entry.here)) return null;
@@ -48542,9 +48631,10 @@ var MEMBER_CSS = `
 .bt-members{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
 .bt-members-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .bt-members-head>.bt-section-title{margin:0}
-/* The button hangs over the title's line, so the list below does not move when it appears. */
-.bt-members-head>.bt-soft-sm{margin:-6px 0}
-.bt-members-head>.bt-soft-sm:disabled{opacity:.5;cursor:default}
+/* The buttons hang over the title's line, so the list below does not move when they appear. */
+.bt-members-head .bt-soft-sm{margin:-6px 0}
+.bt-members-head .bt-soft-sm:disabled{opacity:.5;cursor:default}
+.bt-members-result{margin:-2px 0 6px;padding:0 8px;font-size:12px;line-height:17px;color:var(--bt-ink-2)}
 .bt-member{display:flex;flex-direction:column;border-radius:12px;animation:bt-rise .18s ease-out backwards}
 .bt-member-row{position:relative;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 8px;border-radius:12px;transition:background-color .12s ease}
 .bt-member-row:hover{background:var(--bt-hover)}
@@ -71273,7 +71363,11 @@ function ContextRow({ bot, part, running, roster, actions, useWork, run: run2, a
     const blank3 = ask.blank;
     setMoving(true);
     const moved = await attempt(actions.moveToBackground(bot.id, part, background.turn));
-    if (moved !== void 0) await start(blank3);
+    if (moved !== void 0) {
+      await run2(actions.startNewPart(bot.id, { blank: blank3 }).catch((error) => {
+        if (error?.code !== "bot/fresh") throw error;
+      }));
+    }
     setMoving(false);
     setAsk(null);
   };
@@ -71458,12 +71552,7 @@ function GroupOverview({ room: room2, roster, actions, usage, useWork, useComput
     (0, import_react94.createElement)(
       "div",
       { key: "members" },
-      (0, import_react94.createElement)(
-        "div",
-        { className: "bt-members-head" },
-        (0, import_react94.createElement)("div", { className: "bt-section-title" }, t("Members · {count}", { count: members.length })),
-        (0, import_react94.createElement)(StopRoomWork, { room: room2, entries: entries2, actions })
-      ),
+      (0, import_react94.createElement)(MembersHead, { title: t("Members · {count}", { count: members.length }), room: room2, members, entries: entries2, roster, actions }),
       (0, import_react94.createElement)("div", { className: "bt-members", role: "list" }, members.map((member) => (0, import_react94.createElement)(MemberRow, {
         key: member.id,
         member,

@@ -13,7 +13,7 @@ import { FolderMenu } from './folder-menu.js'
 import { MemoryRow } from './memory-panel.js'
 import { ScheduleSummary } from './schedules.js'
 import { useGlide, useMorph } from './motion.js'
-import { MemberApprovals, MemberState, NewMemberPart, StopMemberWork, StopRoomWork, useMemberWork, workState } from './member-status.js'
+import { MemberApprovals, MemberState, MembersHead, NewMemberPart, StopMemberWork, useMemberWork, workState } from './member-status.js'
 import { canSetGoal, goalView, hasGoalAdmin } from './goal.js'
 import { PermissionPicker, presetDanger, presetName } from './permission-picker.js'
 import { TaskBoard } from './task-board.js'
@@ -90,9 +90,14 @@ function ContextRow({ bot, part, running, roster, actions, useWork, run, attempt
   const moveThenStart = async () => {
     const blank = ask.blank
     setMoving(true)
-    // The turn keeps this part as its background task, so the fresh foreground is another part.
+    // The turn keeps this part as its background task, so the fresh foreground is another
+    // part. With no history to carry it is already new, and the host refuses a second move.
     const moved = await attempt(actions.moveToBackground(bot.id, part, background.turn))
-    if (moved !== undefined) await start(blank)
+    if (moved !== undefined) {
+      await run(actions.startNewPart(bot.id, { blank }).catch((error) => {
+        if (error?.code !== 'bot/fresh') throw error
+      }))
+    }
     setMoving(false)
     setAsk(null)
   }
@@ -243,9 +248,7 @@ function GroupOverview({ room, roster, actions, usage, useWork, useComputer, ope
       : h('button', { key: 'notice', type: 'button', className: 'bt-more', onClick: openSettings }, t('Add a notice in group settings')),
     h(GroupTodos, { key: 'todos', room, actions }),
     h('div', { key: 'members' },
-      h('div', { className: 'bt-members-head' },
-        h('div', { className: 'bt-section-title' }, t('Members · {count}', { count: members.length })),
-        h(StopRoomWork, { room, entries, actions })),
+      h(MembersHead, { title: t('Members · {count}', { count: members.length }), room, members, entries, roster, actions }),
       h('div', { className: 'bt-members', role: 'list' }, members.map(member => h(MemberRow, {
         key: member.id, member, entry: entries.find(item => item.id === member.id), room, roster, actions,
       })))),
