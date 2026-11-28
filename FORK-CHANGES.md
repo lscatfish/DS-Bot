@@ -4,7 +4,7 @@
 
 - 上游远端：`upstream`（Fei-Craft/DS-Bot）
 - 我们自己的远端：`origin`（lscatfish/DS-Bot）
-- 改动所在分支：`feat/manual-context-and-task-resume`，基于上游 `main` 的 v0.4.2（`4a31316b`）
+- 改动已经合进本仓库的 `main`，首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）
 - 对应的 DSH 版本：0.2.2-rc.5
 
 与上游设计文档的出入：上游在 `docs/vision.md` 第 1 条和 `docs/plans/2026-10-09-context-and-memory.md` 里写明“不提供手动新会话入口”，并在 v0.3.10 删除了相关界面和接口（上游 PR #2039、#2042；同类请求 Issue #2040 被以 won't do 关闭）。本 fork 有意恢复并扩展了这部分，上游文档保持原样，没有改。
@@ -90,6 +90,7 @@
 3. **六个语言文件**：上游也会加词条。冲突时两边都保留；`test/i18n.test.js` 会指出缺哪个。
 4. **`details-drawer.js`、`bot-tasks.js`、`member-status.js`**：上游界面改动频繁。我们的新增都是独立的组件或独立的一段，冲突时把两边都留下。
 5. **上游可能再次删掉相关代码或测试**。合并后跑一遍 `npm test`，看 `manual-parts.test.js` 和 `bot-tasks.test.js` 里新增的用例是否还通过。
+6. **`ds-bot/package.json` 和 `package-lock.json` 的 `version`**。上游每次发版都会改这一行，我们也改了。冲突时按下面“安装和更新”里的约定，写成新的 fork 版本号。
 
 验证命令（在 `ds-bot/` 下运行）：
 
@@ -101,6 +102,8 @@ npm run lint
 
 ## 安装和更新
 
-- 从 GitHub 安装：`github:lscatfish/DS-Bot#<标签或分支>&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填，或用 `dsh plugin --profile <profile> add <同样的地址>`。
-- 开发时用本地目录链接（`link:<路径>/ds-bot`），改完重启 DSH 生效；这种方式永远不会提示更新。
+- 安装：`github:lscatfish/DS-Bot#v0.4.2-fork.1&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填这一个地址；或用 `dsh plugin --profile <profile> add <同样的地址>`。卸载和重装只动 profile 里的插件包，不动 `~/.dsh/bot/` 和 `~/.dsh/sessions/` 里的数据。
+- `#` 后面要用版本标签，不要用分支名。DS Bot 的更新检查只认版本号形式的引用，用分支名装上后永远不会检查更新。
+- 版本号的约定：`<上游版本>-fork.N`。写在 `ds-bot/package.json` 的 `version` 和 `package-lock.json` 的两处，Release 的标签同名（前面加 `v`），并且不勾选 pre-release（GitHub 的 `releases/latest` 不返回预发布）。这样应用内的更新提示在 fork 自己的版本之间能用：`0.4.2-fork.1` 到 `0.4.2-fork.2`，合并上游 0.4.3 之后是 `0.4.3-fork.1`。
 - 应用内的更新提示只认安装来源：从我们自己的仓库装的，查的是我们仓库的 Release，上游发新版不会覆盖。要同步上游的新功能，走上面“合并上游更新”的路子，再发一个新的 Release。
+- 开发时用本地目录链接（`link:<路径>/ds-bot`），改完重启 DSH 生效；这种方式永远不会提示更新。
