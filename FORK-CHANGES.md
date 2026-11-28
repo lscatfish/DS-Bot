@@ -13,7 +13,7 @@
 | `fork` | 上游的 `main` 加上我们的改动（也是 GitHub 上的默认分支） | 所有改动都在这里；功能分支从它分出来，做完合回来 |
 | `feat/*`、`fix/*` | 从 `fork` 分出来的单个功能 | 合回 `fork` 后删除 |
 
-首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）；当前是 `v0.4.2-fork.2`。对应的 DSH 版本：0.2.2-rc.5。
+首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）；当前是 `v0.4.2-fork.3`。对应的 DSH 版本：0.2.2-rc.5。
 
 与上游设计文档的出入：上游在 `docs/vision.md` 第 1 条和 `docs/plans/2026-10-09-context-and-memory.md` 里写明“不提供手动新会话入口”，并在 v0.3.10 删除了相关界面和接口（上游 PR #2039、#2042；同类请求 Issue #2040 被以 won't do 关闭）。本 fork 有意恢复并扩展了这部分，上游文档保持原样，没有改。
 
@@ -36,6 +36,7 @@
 - “忙”指有回合在跑、有子代理、有等你批的操作、有后台命令。这是 v0.3.9 的规则。
 - 「转到后台并换新段」是现有的“将当前工作转到后台”再加一次换段：正在跑的活变成后台任务，之后照常向主聊天汇报，不会丢；新的一段是干净的。
 - 旧段归档，往上翻仍然看得到。
+- 一段开出来以后没有新消息进来，就不能再开（`fork.3` 起）。Bot 回的那句交接确认、压缩后的检查点、DS Bot 自己放进来的通知（群的开场白、目标帖、转后台的通知）都不算新消息；用户或其他 Bot 的消息、群里的一轮、定时提醒才算。宿主拒绝时返回 `bot/fresh`，界面提示“这段会话已经是新的”。
 - 群详情的成员行上有「新会话」按钮：该成员在这个群里空闲时，把它在这个群的会话换到新的一段（带交接）。群里不提供空白换段。
 - 没有恢复：会话列表、切回旧段、Bot 忙时开并行会话、“交给管家判断”。
 
@@ -48,6 +49,18 @@
 现在的行为：DS Bot 给每个 Bot 的系统提示词里多一条规则：本会话已经加载过的技能仍在上下文里，照做即可，不要再调 `skill`；只有检查点或交接说明把它替换掉了才重新加载。
 
 这是提示词层面的约束，靠模型自觉，效果是大幅减少而不是归零。DSH 没有给插件提供拦截工具调用的接口，工具层去重只能顶替 DSH 的 `skill` 工具并重写它的技能目录，违反“不改 DSH”的规矩，没有做。项目自己的 `AGENTS.md` 里如果有“必须先调用某技能”的硬规定，建议在后面补上同一句。
+
+## 功能四：群里一次给所有成员开新会话
+
+背景：一个群的活干完以后，想让每个成员在这个群里的会话都换新的一段。原来只能在每个成员的行上逐个点。
+
+现在的行为：群详情里成员列表的标题旁多了一个「全部开新会话」（New session for all）。点一下，给每个成员在本群的会话都换新的一段，带交接说明，和成员行上的按钮一样。点完在列表上方写三行结果：
+
+- 已为几个成员开新会话；
+- 几个成员的会话本来就是新的，没有动（见功能一的最后一条规则，这些成员不会被重复开）；
+- 哪几个成员没有换（例如还在这个群里干活）。
+
+每个被换的成员各调一次模型写交接说明，成员多的群要等一会儿。
 
 ## 功能二：后台任务结束后可以续跑
 
@@ -65,7 +78,7 @@
 
 | 文件 | 改动 |
 |---|---|
-| `parts.js` | `startSwitch` 增加 `manual`、`blank` 两个选项；`moveOn` 里：`manual` 和自动换段一样让模型写交接笔记（原因换成“用户开了新会话”，写不出来时照样换段），`blank` 不写笔记、不生成交接页、不标记 `handoffPending`；`handoffPackage` 增加 `manual` 的原因文案；新增 `newPart(sessionId, { blank })` 和 `compactNow(sessionId)`，并挂到 `rt` 上 |
+| `parts.js` | `startSwitch` 增加 `manual`、`blank` 两个选项；`moveOn` 里：`manual` 和自动换段一样让模型写交接笔记（原因换成“用户开了新会话”，写不出来时照样换段），`blank` 不写笔记、不生成交接页、不标记 `handoffPending`；`handoffPackage` 增加 `manual` 的原因文案；新增 `newPart(sessionId, { blank })` 和 `compactNow(sessionId)`，并挂到 `rt` 上；`newPart` 里用 `partHasArrived` 拒绝还没有新消息的一段（`bot/fresh`），判断用 `OPENING_ROLES` 排除 DS Bot 自己的开场消息 |
 | `prompt.js` | `TEAM_RULES` 加一条“已加载的技能不重复加载” |
 | `channel.js` | `new-part` 端点增加 `manual: true` 模式（支持 `blank`、`roomId`）；不带 `manual` 时仍是原来的溢出恢复；新增 `compact-now` 端点 |
 | `bot-tasks.js` | 新增 `resumeTask(bot, task)`；`deliverToTask` 遇到已结束的任务先调用它再投递；`task_send` 工具不再拒绝已结束的任务 |
@@ -76,20 +89,22 @@
 | 文件 | 改动 |
 |---|---|
 | `team-actions.js` | 新增 `startNewPart`、`condenseNow` |
-| `details-drawer.js` | 新增 `ContextRow`（「上下文」栏和三个按钮，忙时的两个选择）；`MemberRow` 里渲染 `NewMemberPart` |
-| `member-status.js` | 新增 `NewMemberPart`（群成员行上的「新会话」） |
+| `details-drawer.js` | 新增 `ContextRow`（「上下文」栏和三个按钮，忙时的两个选择）；成员列表的标题栏改用 `MembersHead`；`MemberRow` 里渲染 `NewMemberPart` |
+| `member-status.js` | 新增 `NewMemberPart`（群成员行上的「新会话」）；新增 `MembersHead`（成员列表的标题栏：「全部开新会话」、停止全部、结果三行）和它用的 `startNewParts`、`newPartsResultLines` |
+| `api.js` | `bot/fresh` 算作用户看得懂的拒绝，不记成客户端错误 |
 | `bot-tasks.js` | `TaskReaderView` 增加输入框；`TASKS_CSS` 增加 `.bt-tread-reply` |
-| `i18n.js`、`locales/ja.js`、`ko.js`、`es.js`、`fr.js`、`de.js` | 各加 16 个词条（见下） |
+| `i18n.js`、`locales/ja.js`、`ko.js`、`es.js`、`fr.js`、`de.js` | 各加 22 个词条（见下） |
 | `client.js` | 重新生成的产物，不要手改 |
 
 新增的词条（每个语言文件都要有，`test/i18n.test.js` 会检查）：
-`Context`、`Blank session`、`Condense now`、`A new part with a handoff note and the latest messages`、`A new part that starts empty`、`Write a checkpoint and stay in this part`、`The Bot is working; wait for it to finish or stop it first`、`The new session did not start; the Bot stays in its current one`、`This conversation cannot be condensed here`、`This Bot has no session in this group yet`、`Start a new session for {name} in this group`、`Started`、`{name} is working`、`Move to background and start anew`、`Wait`、`Continue this task…`。繁体中文由 `zh` 自动转换。
+`Context`、`Blank session`、`Condense now`、`A new part with a handoff note and the latest messages`、`A new part that starts empty`、`Write a checkpoint and stay in this part`、`The Bot is working; wait for it to finish or stop it first`、`The new session did not start; the Bot stays in its current one`、`This conversation cannot be condensed here`、`This Bot has no session in this group yet`、`Start a new session for {name} in this group`、`Started`、`{name} is working`、`Move to background and start anew`、`Wait`、`Continue this task…`、`This conversation is already new: nothing has arrived in it since it started`、`New session for all`、`Start a new session in this group for every member`、`New session started for {count} members`、`{count} members were already new`、`{names} kept their conversation`。繁体中文由 `zh` 自动转换。
 
 ### 测试（`ds-bot/test/`）
 
 | 文件 | 改动 |
 |---|---|
-| `manual-parts.test.js` | 新增：换段（模型写了说明、说明写不出来两种）、空白换段、忙时拒绝、群成员、立即压缩 |
+| `manual-parts.test.js` | 新增：换段（模型写了说明、说明写不出来两种）、还没有新消息的一段不能再开、空白换段、忙时拒绝、群成员、立即压缩 |
+| `member-status.test.js` | 新增“全部开新会话”：每个成员都发起，在干活的和本来就是新的分别计数 |
 | `bot-tasks.test.js` | 新增“续跑已结束的任务”的用例 |
 | `parallel-parts.test.js` | 改写两条：旧端点仍不存在；`new-part`、`compact-now` 把什么交给宿主 |
 | `right-panel.test.js` | 改写一条：每个 Bot 都显示「上下文」栏，没有 Sessions 列表 |
@@ -110,13 +125,14 @@
    - `readLines` 对 `job.blank` 返回空；
    - 交付交接页的那段包在 `if (!job.blank)` 里，设置 `handoffPending` 的那段有 `!job.blank &&`。
 
-   如果上游新增了“换段时一定要做的事”，想一下空白换段要不要做。
+   如果上游新增了“换段时一定要做的事”，想一下空白换段要不要做。`newPart` 里 `partHasArrived` 那段拒绝（还没有新消息的一段不再开）也要还在。
 2. **`ds-bot/src/host/prompt.js`**：`TEAM_RULES` 里我们加了一条“已加载的技能不重复加载”。上游也常改这份规则，冲突时两边都留，只确认这一条还在。
-3. **`ds-bot/client.js`**：这是生成物。冲突时取上游的版本，然后在 `ds-bot/` 运行 `npm run build` 重新生成。
-4. **六个语言文件**：上游也会加词条。冲突时两边都保留；`test/i18n.test.js` 会指出缺哪个。
-5. **`details-drawer.js`、`bot-tasks.js`、`member-status.js`**：上游界面改动频繁。我们的新增都是独立的组件或独立的一段，冲突时把两边都留下。
-6. **上游可能再次删掉相关代码或测试**。合并后跑一遍 `npm test`，看 `manual-parts.test.js` 和 `bot-tasks.test.js` 里新增的用例是否还通过。
-7. **`ds-bot/package.json` 和 `package-lock.json` 的 `version`**。上游每次发版都会改这一行，我们也改了。冲突时按下面“安装和更新”里的约定，写成新的 fork 版本号。
+3. **`ds-bot/src/client/member-status.js`**：群详情成员列表的标题栏（人数、「全部开新会话」、停止全部）在我们加的 `MembersHead` 里，`details-drawer.js` 的 `GroupOverview` 不再自己画这一行。上游动了成员列表时注意这一点。
+4. **`ds-bot/client.js`**：这是生成物。冲突时取上游的版本，然后在 `ds-bot/` 运行 `npm run build` 重新生成。
+5. **六个语言文件**：上游也会加词条。冲突时两边都保留；`test/i18n.test.js` 会指出缺哪个。
+6. **`details-drawer.js`、`bot-tasks.js`、`member-status.js`**：上游界面改动频繁。我们的新增都是独立的组件或独立的一段，冲突时把两边都留下。
+7. **上游可能再次删掉相关代码或测试**。合并后跑一遍 `npm test`，看 `manual-parts.test.js`、`member-status.test.js` 和 `bot-tasks.test.js` 里新增的用例是否还通过。
+8. **`ds-bot/package.json` 和 `package-lock.json` 的 `version`**。上游每次发版都会改这一行，我们也改了。冲突时按下面“安装和更新”里的约定，写成新的 fork 版本号。
 
 验证命令（在 `ds-bot/` 下运行）：
 
@@ -128,7 +144,7 @@ npm run lint
 
 ## 安装和更新
 
-- 安装：`github:lscatfish/DS-Bot#v0.4.2-fork.2&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填这一个地址；或用 `dsh plugin --profile <profile> add <同样的地址>`。卸载和重装只动 profile 里的插件包，不动 `~/.dsh/bot/` 和 `~/.dsh/sessions/` 里的数据。
+- 安装：`github:lscatfish/DS-Bot#v0.4.2-fork.3&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填这一个地址；或用 `dsh plugin --profile <profile> add <同样的地址>`。卸载和重装只动 profile 里的插件包，不动 `~/.dsh/bot/` 和 `~/.dsh/sessions/` 里的数据。
 - `#` 后面要用版本标签，不要用分支名。DS Bot 的更新检查只认版本号形式的引用，用分支名装上后永远不会检查更新。
 - 版本号的约定：`<上游版本>-fork.N`。写在 `ds-bot/package.json` 的 `version` 和 `package-lock.json` 的两处，Release 的标签同名（前面加 `v`），并且不勾选 pre-release（GitHub 的 `releases/latest` 不返回预发布）。这样应用内的更新提示在 fork 自己的版本之间能用：`0.4.2-fork.1` 到 `0.4.2-fork.2`，合并上游 0.4.3 之后是 `0.4.3-fork.1`。
 - 应用内的更新提示只认安装来源：从我们自己的仓库装的，查的是我们仓库的 Release，上游发新版不会覆盖。要同步上游的新功能，走上面“合并上游更新”的路子，再发一个新的 Release。
