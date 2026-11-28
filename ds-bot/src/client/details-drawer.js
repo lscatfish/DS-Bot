@@ -73,6 +73,26 @@ export function RunStats({ bot, part, running, actions }) {
       h('span', { title: entry.title }, entry.text))))
 }
 
+// Whether each conversation is already new, so that "New session" rests instead of being
+// refused (the host's `fresh-parts`). Read again whenever `tick` changes, which is when a
+// turn starts or ends; until then the buttons stay as they were.
+function useFreshParts(places, tick, actions) {
+  const key = JSON.stringify(places)
+  const [fresh, setFresh] = useState({})
+  useEffect(() => {
+    if (key === '[]' || typeof actions.freshParts !== 'function') return undefined
+    let current = true
+    const list = JSON.parse(key)
+    actions.freshParts(list).then(
+      values => { if (current) setFresh(Object.fromEntries(list.map((place, index) => [JSON.stringify(place), values?.[index] === true]))) },
+      () => {},
+    )
+    return () => { current = false }
+  }, [key, tick, actions])
+  return place => fresh[JSON.stringify(place)] === true
+}
+const memberPlace = (botId, roomId) => ({ botId, roomId })
+
 // The Bot's context on the user's own hand: a fresh part with a handoff or blank, or a
 // checkpoint in place. A working Bot starts no new part. Its turn can move to the
 // background first; the new part starts once the fresh foreground is there.
@@ -80,6 +100,9 @@ function ContextRow({ bot, part, running, roster, actions, useWork, run, attempt
   const [ask, setAsk] = useState(null)
   const [moving, setMoving] = useState(false)
   const background = useWork?.(work => work.canBackground?.[part]) ?? null
+  const place = { botId: bot.id, sessionId: part }
+  const isFresh = useFreshParts([place], running, actions)
+  const fresh = isFresh(place)
   // The question is for a working Bot only: once it is idle the buttons act at once.
   useEffect(() => { if (!running) setAsk(null) }, [running])
   if (roster.readOnly || typeof actions.startNewPart !== 'function') return null
@@ -87,6 +110,7 @@ function ContextRow({ bot, part, running, roster, actions, useWork, run, attempt
   const start = (blank, sessionId) => run(actions.startNewPart(bot.id, { sessionId, blank }))
   const condense = () => run(actions.condenseNow(bot.id, part))
   const working = t('The Bot is working; wait for it to finish or stop it first')
+  const alreadyNew = t('This conversation is already new: nothing has arrived in it since it started')
   const moveThenStart = async () => {
     const blank = ask.blank
     setMoving(true)
@@ -104,8 +128,8 @@ function ContextRow({ bot, part, running, roster, actions, useWork, run, attempt
   return h('div', { className: 'bt-drawer-model' },
     h('div', { className: 'bt-section-title' }, t('Context')),
     h('div', { className: 'bt-actions' },
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving, title: t('A new part with a handoff note and the latest messages'), onClick: () => (running ? setAsk({ blank: false }) : void start(false, part)) }, t('New session')),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving, title: t('A new part that starts empty'), onClick: () => (running ? setAsk({ blank: true }) : void start(true, part)) }, t('Blank session')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving || fresh, title: fresh ? alreadyNew : t('A new part with a handoff note and the latest messages'), onClick: () => (running ? setAsk({ blank: false }) : void start(false, part)) }, t('New session')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving || fresh, title: fresh ? alreadyNew : t('A new part that starts empty'), onClick: () => (running ? setAsk({ blank: true }) : void start(true, part)) }, t('Blank session')),
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: running || moving, title: running ? working : t('Write a checkpoint and stay in this part'), onClick: () => void condense() }, t('Condense now'))),
     ask === null ? null : h('div', { className: 'bt-actions', role: 'status' },
       h('span', { className: 'bt-note' }, t('{name} is working', { name: bot.name })),
@@ -222,7 +246,7 @@ const markOf = entry => (entry?.state === 'ask' ? 'alert' : entry?.state === 'wo
 
 // One member: its mark, name and what it is doing on one surface that opens its chat;
 // Stop beside it while it works here, and the approvals it waits on below.
-function MemberRow({ member, entry, room, roster, actions }) {
+function MemberRow({ member, entry, room, roster, actions, fresh }) {
   return h('div', { role: 'listitem', className: 'bt-member' },
     h('div', { className: 'bt-member-row' },
       h('button', { type: 'button', className: 'bt-member-open', title: t("Open {name}'s chat", { name: member.name }), onClick: () => actions.openSession(member.id) },
@@ -233,7 +257,7 @@ function MemberRow({ member, entry, room, roster, actions }) {
             room.admin === member.id ? h('span', { className: 'bt-tag' }, t('Admin')) : null),
           h(MemberState, { entry, bot: member, room, roster }))),
       h(StopMemberWork, { entry, bot: member, room, actions }),
-      h(NewMemberPart, { entry, bot: member, room, roster, actions })),
+      h(NewMemberPart, { entry, bot: member, room, roster, actions, fresh })),
     h(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) }))
 }
 
@@ -242,15 +266,18 @@ function MemberRow({ member, entry, room, roster, actions }) {
 function GroupOverview({ room, roster, actions, usage, useWork, useComputer, openSettings }) {
   const members = room.members.map(id => roster.byId[id]).filter(Boolean)
   const { entries } = useMemberWork(room, useWork, useComputer)
+  // A member's conversation is new until a turn of its own ran, so the reads follow who works here.
+  const isFresh = useFreshParts(members.map(member => memberPlace(member.id, room.id)), entries.map(entry => `${entry.id}:${entry.state}`).join('|'), actions)
   return [
     room.notice
       ? h(About, { key: 'notice', title: 'Notice', text: room.notice })
       : h('button', { key: 'notice', type: 'button', className: 'bt-more', onClick: openSettings }, t('Add a notice in group settings')),
     h(GroupTodos, { key: 'todos', room, actions }),
     h('div', { key: 'members' },
-      h(MembersHead, { title: t('Members · {count}', { count: members.length }), room, members, entries, roster, actions }),
+      h(MembersHead, { title: t('Members · {count}', { count: members.length }), room, members, entries, roster, actions, isFresh }),
       h('div', { className: 'bt-members', role: 'list' }, members.map(member => h(MemberRow, {
         key: member.id, member, entry: entries.find(item => item.id === member.id), room, roster, actions,
+        fresh: isFresh(memberPlace(member.id, room.id)),
       })))),
     h('div', { key: 'tasks' }, h(TaskBoard, { room, roster, actions })),
     h('div', { key: 'goal' }, h('div', { className: 'bt-section-title' }, t('Goal')),

@@ -9,6 +9,11 @@
 //    detaches after a short grace window with an isolated AbortController;
 //  - a running model call is cancelled (hook reason) and the steer is moved to
 //    the front of next-turn, so a fresh turn claims it at once.
+// A Bot's chat moves on to a fresh part while its background jobs run, and DSH
+// fences a job by the Session that started it. So the job tools reach the jobs of
+// the conversation's earlier parts by running DSH's own tool as the part that owns
+// the job, and a completion notice handed on to a later part carries the job's
+// output where DSH's own notice only points at job_output.
 import { isAbsolute, resolve } from 'node:path'
 import { symbols as cordisSymbols } from '@deepseek-ai/cordis'
 import { boundContextSummary, createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
@@ -16,9 +21,12 @@ import { TOOL_ABORTED } from '@deepseek-ai/dsh-tools'
 import { BACKGROUND_WAIT_MS, STEER_CUT } from './constants.js'
 
 const SHELL_TOOLS = ['pwsh', 'bash']
+const JOB_TOOLS = ['job_output', 'job_kill', 'job_list']
 const STEER_GRACE_MS = 1000
 const DEFAULT_MAX_CONCURRENT_JOBS = 10
 const INLINE_OUTPUT_LIMIT = 2048
+// What a handed-on completion notice carries of a long job output: its end.
+const JOB_NOTICE_LIMIT = 32 * 1024
 const TERMINAL_JOB_STATUS = /\[status:\s*(?:completed|killed|failed)(?:,|\])/
 
 const addToSetMap = (map, key, value) => {
@@ -44,6 +52,13 @@ const truncateBytes = (text, maxBytes) => {
   while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1
   return { text: buf.subarray(0, end).toString('utf8'), truncated: true }
 }
+const tailBytes = (text, maxBytes) => {
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') <= maxBytes) return text ?? ''
+  const buf = Buffer.from(text, 'utf8')
+  let start = buf.length - maxBytes
+  while (start < buf.length && (buf[start] & 0xc0) === 0x80) start += 1
+  return `[output truncated: its first ${start} bytes are left out]\n${buf.subarray(start).toString('utf8')}`
+}
 
 export function install(rt) {
   const ctx = rt.ctx
@@ -51,6 +66,11 @@ export function install(rt) {
   const attachJobs = (sub) => {
     const own = sub.jobs
     jobs = own
+    if (typeof own?.events?.subscribe === 'function') {
+      own.events.subscribe({ owners: 'all' }, (event) => {
+        if (event.type === 'settled') rt.jobSettledIn?.(event.job.owner)
+      })
+    }
     sub.effect(() => () => { if (jobs === own) jobs = undefined }, 'ds-bot: jobs service')
   }
   if (typeof ctx.inject === 'function') ctx.inject(['jobs'], attachJobs)
@@ -652,6 +672,81 @@ export function install(rt) {
     }
   }
 
+  // DSH's completion notice carries a job's output only while it is short; a longer one
+  // says "Read its output with job_output", which fails in the part that goes on, because
+  // the job belongs to the part that started it. So the notice takes that read itself, as
+  // the part that owns the job: the output is handed out once, and a job_output from the
+  // new part goes on after it. DSH's own short notice already took its read, and leaves
+  // nothing to add.
+  rt.withJobOutput = async (message, ownerId) => {
+    if (message?.source?.kind !== 'tool-jobs' || jobs === undefined || ownerId === undefined) return message
+    const text = contentText(message.content)
+    const jobId = /^background job (\S+)(?=\s|$)/.exec(text)?.[1]
+    if (jobId === undefined) return message
+    let read
+    try {
+      read = jobs.read(jobId, ownerId)
+    } catch {
+      return message
+    }
+    const body = [renderJobRead(read), read.result].filter(part => typeof part === 'string' && part !== '').join('\n')
+    if (body === '') return message
+    return { ...message, content: [{ type: 'text', text: `${text.replace(/ Read its output with job_output\.$/, '')}\nOutput:\n${tailBytes(body, JOB_NOTICE_LIMIT)}` }] }
+  }
+
+  // One job tool call as the earlier part that owns the job. DSH's job_output ends a wait
+  // when a user message reaches the waiting Agent; no user writes to the earlier part, so
+  // a message in the part the Bot works in ends it the same way.
+  const runJobTool = async (def, exec, owner) => {
+    const steered = new AbortController()
+    const offSteer = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+      if (agent === exec.agent && message?.source?.kind === 'user') steered.abort()
+    })
+    const as = (args, signal) => ({ ...exec, agent: owner, signal })
+    const waiting = exec.signal === undefined ? steered.signal : AbortSignal.any([exec.signal, steered.signal])
+    try {
+      const value = await def.execute(exec.arguments, as(exec.arguments, waiting))
+      return { value, content: def.output?.render?.(exec.arguments, value) ?? [] }
+    } catch (error) {
+      if (!steered.signal.aborted) throw error
+      const args = { ...exec.arguments, wait: false }
+      const value = await def.execute(args, as(args, exec.signal))
+      return { value, content: def.output?.render?.(args, value) ?? [] }
+    } finally {
+      if (typeof offSteer === 'function') offSteer()
+    }
+  }
+
+  const jobToolsExecute = async (exec, next) => {
+    const name = exec?.name
+    const args = exec.arguments
+    if (!JOB_TOOLS.includes(name) || jobs === undefined || args === null || typeof args !== 'object') return next()
+    const id = exec.agent?.id
+    const owners = (id === undefined ? [] : rt.jobPartsOf?.(id) ?? []).map(liveAgent).filter(agent => agent !== undefined)
+    if (owners.length === 0) return next()
+    // A job of the part itself, or a malformed id, is DSH's own call.
+    if (name !== 'job_list' && (typeof args.job_id !== 'string' || jobs.list(id).some(job => job.id === args.job_id))) return next()
+    const owner = name === 'job_list' ? undefined : owners.find(agent => {
+      try { return jobs.get(args.job_id, agent.id) !== undefined } catch { return false }
+    })
+    if (name !== 'job_list' && owner === undefined) return next()
+    const def = typeof ctx.tools?.executable === 'function'
+      ? ctx.tools.executable(name, exec.agent, exec.toolSet)
+      : ctx.tools?.get?.(name, exec.agent, exec.toolSet)
+    if (def === undefined) return next()
+    try {
+      if (owner !== undefined) return { isError: false, ...(await runJobTool(def, exec, owner)) }
+      // job_list names the part's own jobs, then those of its earlier parts.
+      const result = await next()
+      if (result.isError || !Array.isArray(result.value)) return result
+      const value = [...result.value]
+      for (const agent of owners) value.push(...await def.execute({}, { ...exec, agent }))
+      return { ...result, value, content: def.output?.render?.(args, value) ?? result.content }
+    } catch (error) {
+      return toToolError(error)
+    }
+  }
+
   const ownedDisposers = new WeakSet()
   rt.shadowShells = (agent) => {
     // Defer while `createRuntime` is still installing host modules so `privacy`
@@ -661,11 +756,15 @@ export function install(rt) {
     if (typeof agent.ctx?.on !== 'function') return []
     if (ownedDisposers.has(agent)) return []
     const id = agent.session?.id ?? agent.id
+    // The job tools' interceptor first, so the shell interceptor stays the last
+    // `tools/execute` listener of the Agent's scope.
+    const offJobs = agent.ctx.on('tools/execute', jobToolsExecute)
     const offExecute = agent.ctx.on('tools/execute', steerShellExecute)
     ownedDisposers.add(agent)
     return [() => {
       ownedDisposers.delete(agent)
       if (typeof offExecute === 'function') offExecute()
+      if (typeof offJobs === 'function') offJobs()
       if (id !== undefined && (liveAgent(id) === undefined || liveAgent(id) === agent)) {
         state.delete(id)
       }

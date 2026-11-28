@@ -180,6 +180,47 @@ test('job-list, non-consuming job-read (preserving channel, gapBefore, spillPath
   }
 })
 
+// A Bot chat that moved on to a fresh part keeps running jobs in the part it left, and the
+// part stays until they settle. The UI endpoints reach those jobs from the current part.
+test('job-list, job-read and job-kill reach a job of the conversation\'s earlier part', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-jobparts-'))
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    ...TEAM,
+    bots: {
+      ...TEAM.bots,
+      w1: { id: 'w1', sessionId: 'w2', name: 'Writer', role: '', instructions: '', createdAt: 2, segments: [{ sessionId: 'w1', endedAt: 3 }], jobParts: undefined },
+    },
+    jobParts: { w1: true },
+  }))
+  const jobs = makeFakeJobs()
+  jobs.store.set('job-1', { ...jobs.store.get('job-1'), owner: 'w1' })
+  const ctx = fakeContext({ services: { jobs: jobs.service } })
+  const routes = {}
+  const register = ctx.connection.fetch.register
+  ctx.connection.fetch.register = (options) => { routes[options.path] = options; return register(options) }
+  const rt = apply(ctx, { home })
+  const call = async (endpoint, payload) => (await routes['/api/bot'].fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }) }))).json()
+  try {
+    // A restart finds the part kept for its job again, because the job still runs.
+    await rt.adoptJobParts()
+    assert.deepEqual(rt.jobPartsOf('w2'), ['w1'])
+    const listed = await call('job-list', { sessionId: 'w2' })
+    assert.equal(listed.ok, true)
+    assert.deepEqual(listed.value.jobs.map(job => job.id), ['job-1'])
+
+    const read = await call('job-read', { sessionId: 'w2', jobId: 'job-1', from: 0 })
+    assert.equal(read.ok, true)
+    assert.equal(read.value.text, 'line 1\nwarn 2\n')
+
+    const killed = await call('job-kill', { sessionId: 'w2', jobId: 'job-1' })
+    assert.equal(killed.ok, true)
+    assert.deepEqual(jobs.store.get('job-1').kills, ['cancelled by the user'])
+  } finally {
+    await ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
 test('jobs.events output notices forward event.owner and event.id into local SSE feed', async () => {
   const jobs = makeFakeJobs()
   const localEvents = []

@@ -244,7 +244,8 @@ export function StopMemberWork({ entry, bot, room, actions }) {
 // A member's conversation in this group starts a fresh part with a handoff from here, as
 // "New session" does in a Bot's own chat, since the user cannot reach that Session
 // otherwise. Only a member that is idle here shows it: a working one keeps its conversation.
-export function NewMemberPart({ entry, bot, room, roster, actions }) {
+// One that is already new rests, with the reason the host would give.
+export function NewMemberPart({ entry, bot, room, roster, actions, fresh = false }) {
   const [starting, setStarting] = useState(false)
   const [started, setStarted] = useState(false)
   const timer = useRef(null)
@@ -261,7 +262,8 @@ export function NewMemberPart({ entry, bot, room, roster, actions }) {
       .finally(() => setStarting(false))
   }
   const label = t('Start a new session for {name} in this group', { name: bot.name })
-  return h('button', { type: 'button', className: 'bt-member-stop', disabled: starting, 'aria-label': label, title: label, onClick: start }, started ? t('Started') : t('New session'))
+  const reason = fresh ? t('This conversation is already new: nothing has arrived in it since it started') : label
+  return h('button', { type: 'button', className: 'bt-member-stop', disabled: starting || fresh, 'aria-label': reason, title: reason, onClick: start }, started ? t('Started') : t('New session'))
 }
 
 // "New session for all": every member's conversation in this group starts a fresh part
@@ -287,8 +289,9 @@ export const newPartsResultLines = ({ moved, fresh, kept }) => [
 ]
 
 // The head of a group's member list: its count, "New session for all", and Stop all;
-// under it, what the last "New session for all" did.
-export function MembersHead({ title, room, members, entries, roster, actions }) {
+// under it, what the last "New session for all" did. The button rests while every
+// member's conversation here is already new.
+export function MembersHead({ title, room, members, entries, roster, actions, isFresh = () => false }) {
   const [starting, setStarting] = useState(false)
   const [result, setResult] = useState(null)
   if (roster?.readOnly || typeof actions.startNewPart !== 'function' || members.length === 0) {
@@ -301,11 +304,13 @@ export function MembersHead({ title, room, members, entries, roster, actions }) 
     setStarting(false)
   }
   const label = t('Start a new session in this group for every member')
+  const allFresh = members.every(member => isFresh({ botId: member.id, roomId: room.id }))
+  const reason = allFresh ? t('This conversation is already new: nothing has arrived in it since it started') : label
   return h(Fragment, null,
     h('div', { className: 'bt-members-head' },
       h('div', { className: 'bt-section-title' }, title),
       h('div', { className: 'bt-actions' },
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: starting, 'aria-label': label, title: label, onClick: start }, t('New session for all')),
+        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: starting || allFresh, 'aria-label': reason, title: reason, onClick: start }, t('New session for all')),
         h(StopRoomWork, { room, entries, actions }))),
     result === null ? null : h('div', { className: 'bt-members-result', role: 'status' },
       newPartsResultLines(result).map(line => h('div', { key: line }, line))))

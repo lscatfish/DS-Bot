@@ -108,6 +108,13 @@ export function install(rt) {
     unsubscribe = undefined
   }, 'ds-bot: background jobs')
 
+  // The part a job of this conversation belongs to: the part itself, or an earlier one
+  // that still runs jobs of its own.
+  const ownerOf = (jobs, jobId, sessionId) => [sessionId, ...(rt.jobPartsOf?.(sessionId) ?? [])]
+    .find(id => {
+      try { return jobs.get(jobId, id) !== undefined } catch { return false }
+    })
+
   async function jobEndpoint(name, body = {}) {
     attachEvents()
     const jobs = serviceOf(ctx, 'jobs')
@@ -115,7 +122,7 @@ export function install(rt) {
     if (name === 'list') {
       const sessionId = cleanSessionId(body.sessionId)
       if (!jobs || typeof jobs.list !== 'function') return { available: false, jobs: [] }
-      const list = jobs.list(sessionId)
+      const list = [sessionId, ...(rt.jobPartsOf?.(sessionId) ?? [])].flatMap(id => jobs.list(id))
       return {
         available: true,
         jobs: (Array.isArray(list) ? list : []).map(cleanJobView).filter(Boolean),
@@ -134,23 +141,19 @@ export function install(rt) {
         if (!Number.isSafeInteger(parsed) || parsed < 0) throw invalid('from must be a non-negative whole number')
         from = parsed
       }
-      let current
-      try {
-        current = jobs.get(jobId, sessionId)
-      } catch (error) {
-        throw notFound(String(error?.message ?? error))
-      }
-      if (!current) throw notFound('Job not found')
+      const owner = ownerOf(jobs, jobId, sessionId)
+      if (owner === undefined) throw notFound('Job not found')
+      const current = jobs.get(jobId, owner)
       const cursor = from ?? (Number.isFinite(current?.output?.earliest) ? current.output.earliest : 0)
       let read
       try {
-        read = jobs.readAt(jobId, cursor, sessionId)
+        read = jobs.readAt(jobId, cursor, owner)
       } catch (error) {
         throw notFound(String(error?.message ?? error))
       }
       if (!read) throw notFound('Job not found')
       const refreshed = (() => {
-        try { return jobs.get(jobId, sessionId) } catch { return current }
+        try { return jobs.get(jobId, owner) } catch { return current }
       })()
       const chunks = Array.isArray(read?.chunks) ? read.chunks : []
       return {
@@ -176,16 +179,11 @@ export function install(rt) {
       if (!jobs || typeof jobs.get !== 'function' || typeof jobs.kill !== 'function') {
         throw refused('Background jobs are unavailable')
       }
-      let found
-      try {
-        found = jobs.get(jobId, sessionId)
-      } catch (error) {
-        throw notFound(String(error?.message ?? error))
-      }
-      if (!found) throw notFound('Job not found')
-      const outcome = await jobs.kill(jobId, sessionId, 'cancelled by the user')
+      const owner = ownerOf(jobs, jobId, sessionId)
+      if (owner === undefined) throw notFound('Job not found')
+      const outcome = await jobs.kill(jobId, owner, 'cancelled by the user')
       const updated = (() => {
-        try { return jobs.get(jobId, sessionId) } catch { return null }
+        try { return jobs.get(jobId, owner) } catch { return null }
       })()
       return {
         outcome,

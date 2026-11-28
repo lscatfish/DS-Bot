@@ -23549,6 +23549,8 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
       ...roomId ? { roomId } : {},
       ...blank3 ? { blank: true } : {}
     })),
+    // Whether each conversation is already new, so that "New session" can rest.
+    freshParts: (places) => call2("fresh-parts", { places }),
     // "Condense now": a checkpoint in the Bot's current part.
     condenseNow: (botId, sessionId) => after(call2("compact-now", { botId, ...sessionId ? { sessionId } : {} })),
     folders: () => call2("folders"),
@@ -27307,7 +27309,6 @@ body[data-bt-goal="2"] [class*="_scroll"]:has(> [class*="_column"]){padding-top:
 @keyframes bt-icon-swap{from{opacity:0;transform:scale(.5) rotate(-30deg)}}
 [data-composer-card] button[class*="_primary"] svg{width:14px;height:14px}
 [data-composer-card] button[class*="_primary"]:disabled{display:none!important}
-[data-composer-dock]{display:none!important}
 .bt-mic,.bt-voice{position:relative;flex:none;width:28px;height:28px;border-radius:50%;border:0;padding:0;display:inline-grid;place-items:center;cursor:pointer;transition:background-color .15s ease,color .15s ease,${spring(SPRING_TAP, "scale")}}
 .bt-mic{background:color-mix(in srgb,var(--bt-ink) 5%,transparent);box-shadow:inset 0 0 0 .5px var(--bt-line);color:var(--bt-ink-2)}
 .bt-mic:hover{background:color-mix(in srgb,var(--bt-ink) 10%,transparent);color:var(--bt-ink)}
@@ -27455,9 +27456,8 @@ div:has(> nav [class*="_marks"]){display:none!important}
 .bt-agent-act code{font-family:var(--bt-mono);font-size:12px;background:var(--bt-hover);border-radius:4px;padding:1px 5px;color:var(--bt-ink)}
 .bt-part-line{display:flex;align-items:center;gap:10px;margin:10px 0 6px;font-size:11px;line-height:14px;color:var(--bt-ink-3)}
 .bt-part-line::before,.bt-part-line::after{content:"";flex:1;height:1px;background:var(--bt-line)}
-/* The dock wrapper also holds the context meter, so it stays hidden until a side question is in it. */
-[data-composer-dock]:has(.bt-btw){display:flex!important;flex-direction:column;align-items:center;width:100%;max-width:var(--dsh-composer-card-max-width,748px)}
-[data-composer-dock]:has(.bt-btw)>:not([data-slot="conversation.composer.dock"]){display:none!important}
+/* The row under the composer is DSH's own: its context meter of the open conversation, with a side question above it while one is open. */
+[data-composer-dock]:has(.bt-btw){flex-direction:column;align-items:center;width:100%;max-width:var(--dsh-composer-card-max-width,748px)}
 .bt-btw-dock,.bt-btw-stack{display:flex;flex-direction:column;gap:6px;width:100%;max-width:var(--dsh-composer-card-max-width,748px)}
 .bt-btw{box-sizing:border-box;width:100%;margin:6px auto;padding:8px 12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);color:var(--bt-ink)}
 .bt-btw-dock .bt-btw,.bt-btw-stack .bt-btw{margin:0}
@@ -48468,7 +48468,7 @@ function StopMemberWork({ entry, bot, room: room2, actions }) {
   };
   return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: stopping, "aria-label": `${t("Stop")} · ${bot.name}`, onClick: stop }, t("Stop"));
 }
-function NewMemberPart({ entry, bot, room: room2, roster, actions }) {
+function NewMemberPart({ entry, bot, room: room2, roster, actions, fresh = false }) {
   const [starting, setStarting] = (0, import_react42.useState)(false);
   const [started, setStarted] = (0, import_react42.useState)(false);
   const timer2 = (0, import_react42.useRef)(null);
@@ -48482,7 +48482,8 @@ function NewMemberPart({ entry, bot, room: room2, roster, actions }) {
     }).catch((error) => actions.reportError?.(error, "new-part")).finally(() => setStarting(false));
   };
   const label = t("Start a new session for {name} in this group", { name: bot.name });
-  return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: starting, "aria-label": label, title: label, onClick: start }, started ? t("Started") : t("New session"));
+  const reason = fresh ? t("This conversation is already new: nothing has arrived in it since it started") : label;
+  return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: starting || fresh, "aria-label": reason, title: reason, onClick: start }, started ? t("Started") : t("New session"));
 }
 async function startNewParts(members, roomId, actions) {
   const outcomes = await Promise.allSettled(members.map((member) => Promise.resolve().then(() => actions.startNewPart(member.id, { roomId }))));
@@ -48500,7 +48501,7 @@ var newPartsResultLines = ({ moved, fresh, kept }) => [
   ...fresh > 0 ? [t("{count} members were already new", { count: fresh })] : [],
   ...kept.length > 0 ? [t("{names} kept their conversation", { names: kept.join(", ") })] : []
 ];
-function MembersHead({ title, room: room2, members, entries: entries2, roster, actions }) {
+function MembersHead({ title, room: room2, members, entries: entries2, roster, actions, isFresh = () => false }) {
   const [starting, setStarting] = (0, import_react42.useState)(false);
   const [result, setResult] = (0, import_react42.useState)(null);
   if (roster?.readOnly || typeof actions.startNewPart !== "function" || members.length === 0) {
@@ -48516,6 +48517,8 @@ function MembersHead({ title, room: room2, members, entries: entries2, roster, a
     setStarting(false);
   };
   const label = t("Start a new session in this group for every member");
+  const allFresh = members.every((member) => isFresh({ botId: member.id, roomId: room2.id }));
+  const reason = allFresh ? t("This conversation is already new: nothing has arrived in it since it started") : label;
   return (0, import_react42.createElement)(
     import_react42.Fragment,
     null,
@@ -48526,7 +48529,7 @@ function MembersHead({ title, room: room2, members, entries: entries2, roster, a
       (0, import_react42.createElement)(
         "div",
         { className: "bt-actions" },
-        (0, import_react42.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: starting, "aria-label": label, title: label, onClick: start }, t("New session for all")),
+        (0, import_react42.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: starting || allFresh, "aria-label": reason, title: reason, onClick: start }, t("New session for all")),
         (0, import_react42.createElement)(StopRoomWork, { room: room2, entries: entries2, actions })
       )
     ),
@@ -71348,10 +71351,34 @@ function RunStats({ bot, part, running, actions }) {
     ))
   );
 }
+function useFreshParts(places, tick, actions) {
+  const key = JSON.stringify(places);
+  const [fresh, setFresh] = (0, import_react94.useState)({});
+  (0, import_react94.useEffect)(() => {
+    if (key === "[]" || typeof actions.freshParts !== "function") return void 0;
+    let current2 = true;
+    const list = JSON.parse(key);
+    actions.freshParts(list).then(
+      (values) => {
+        if (current2) setFresh(Object.fromEntries(list.map((place, index) => [JSON.stringify(place), values?.[index] === true])));
+      },
+      () => {
+      }
+    );
+    return () => {
+      current2 = false;
+    };
+  }, [key, tick, actions]);
+  return (place) => fresh[JSON.stringify(place)] === true;
+}
+var memberPlace = (botId, roomId) => ({ botId, roomId });
 function ContextRow({ bot, part, running, roster, actions, useWork, run: run2, attempt }) {
   const [ask, setAsk] = (0, import_react94.useState)(null);
   const [moving, setMoving] = (0, import_react94.useState)(false);
   const background = useWork?.((work) => work.canBackground?.[part]) ?? null;
+  const place = { botId: bot.id, sessionId: part };
+  const isFresh = useFreshParts([place], running, actions);
+  const fresh = isFresh(place);
   (0, import_react94.useEffect)(() => {
     if (!running) setAsk(null);
   }, [running]);
@@ -71359,6 +71386,7 @@ function ContextRow({ bot, part, running, roster, actions, useWork, run: run2, a
   const start = (blank3, sessionId) => run2(actions.startNewPart(bot.id, { sessionId, blank: blank3 }));
   const condense = () => run2(actions.condenseNow(bot.id, part));
   const working = t("The Bot is working; wait for it to finish or stop it first");
+  const alreadyNew = t("This conversation is already new: nothing has arrived in it since it started");
   const moveThenStart = async () => {
     const blank3 = ask.blank;
     setMoving(true);
@@ -71378,8 +71406,8 @@ function ContextRow({ bot, part, running, roster, actions, useWork, run: run2, a
     (0, import_react94.createElement)(
       "div",
       { className: "bt-actions" },
-      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: moving, title: t("A new part with a handoff note and the latest messages"), onClick: () => running ? setAsk({ blank: false }) : void start(false, part) }, t("New session")),
-      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: moving, title: t("A new part that starts empty"), onClick: () => running ? setAsk({ blank: true }) : void start(true, part) }, t("Blank session")),
+      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: moving || fresh, title: fresh ? alreadyNew : t("A new part with a handoff note and the latest messages"), onClick: () => running ? setAsk({ blank: false }) : void start(false, part) }, t("New session")),
+      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: moving || fresh, title: fresh ? alreadyNew : t("A new part that starts empty"), onClick: () => running ? setAsk({ blank: true }) : void start(true, part) }, t("Blank session")),
       (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: running || moving, title: running ? working : t("Write a checkpoint and stay in this part"), onClick: () => void condense() }, t("Condense now"))
     ),
     ask === null ? null : (0, import_react94.createElement)(
@@ -71514,7 +71542,7 @@ function MemberPile({ room: room2, roster }) {
   );
 }
 var markOf = (entry) => entry?.state === "ask" ? "alert" : entry?.state === "work" ? workState(entry.doing) : "idle";
-function MemberRow({ member, entry, room: room2, roster, actions }) {
+function MemberRow({ member, entry, room: room2, roster, actions, fresh }) {
   return (0, import_react94.createElement)(
     "div",
     { role: "listitem", className: "bt-member" },
@@ -71538,7 +71566,7 @@ function MemberRow({ member, entry, room: room2, roster, actions }) {
         )
       ),
       (0, import_react94.createElement)(StopMemberWork, { entry, bot: member, room: room2, actions }),
-      (0, import_react94.createElement)(NewMemberPart, { entry, bot: member, room: room2, roster, actions })
+      (0, import_react94.createElement)(NewMemberPart, { entry, bot: member, room: room2, roster, actions, fresh })
     ),
     (0, import_react94.createElement)(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) })
   );
@@ -71546,20 +71574,22 @@ function MemberRow({ member, entry, room: room2, roster, actions }) {
 function GroupOverview({ room: room2, roster, actions, usage, useWork, useComputer, openSettings }) {
   const members = room2.members.map((id) => roster.byId[id]).filter(Boolean);
   const { entries: entries2 } = useMemberWork(room2, useWork, useComputer);
+  const isFresh = useFreshParts(members.map((member) => memberPlace(member.id, room2.id)), entries2.map((entry) => `${entry.id}:${entry.state}`).join("|"), actions);
   return [
     room2.notice ? (0, import_react94.createElement)(About, { key: "notice", title: "Notice", text: room2.notice }) : (0, import_react94.createElement)("button", { key: "notice", type: "button", className: "bt-more", onClick: openSettings }, t("Add a notice in group settings")),
     (0, import_react94.createElement)(GroupTodos, { key: "todos", room: room2, actions }),
     (0, import_react94.createElement)(
       "div",
       { key: "members" },
-      (0, import_react94.createElement)(MembersHead, { title: t("Members · {count}", { count: members.length }), room: room2, members, entries: entries2, roster, actions }),
+      (0, import_react94.createElement)(MembersHead, { title: t("Members · {count}", { count: members.length }), room: room2, members, entries: entries2, roster, actions, isFresh }),
       (0, import_react94.createElement)("div", { className: "bt-members", role: "list" }, members.map((member) => (0, import_react94.createElement)(MemberRow, {
         key: member.id,
         member,
         entry: entries2.find((item) => item.id === member.id),
         room: room2,
         roster,
-        actions
+        actions,
+        fresh: isFresh(memberPlace(member.id, room2.id))
       })))
     ),
     (0, import_react94.createElement)("div", { key: "tasks" }, (0, import_react94.createElement)(TaskBoard, { room: room2, roster, actions })),
@@ -77382,8 +77412,9 @@ function apply(ctx) {
     ] : [],
     () => shadow("conversation.input.permission", { priority: BOT_PRIORITY }, Nothing),
     () => shadow("conversation.input.plan", { priority: BOT_PRIORITY }, Nothing),
-    // The composer carries no model picker or run statistics; a Bot's model lives
-    // in its details panel.
+    // The composer carries no model picker and none of DSH's statistics docks; a Bot's
+    // model lives in its details panel. DSH's own context meter of the open conversation
+    // stays under the composer.
     () => shadow("conversation.input.model", { priority: BOT_PRIORITY }, Nothing),
     () => shadow("conversation.composer.dock", { id: "activity", order: 0, priority: BOT_PRIORITY }, Nothing),
     () => shadow("conversation.composer.dock", { id: "usage", order: 1, priority: BOT_PRIORITY }, Nothing),

@@ -13,7 +13,7 @@
 | `fork` | 上游的 `main` 加上我们的改动（也是 GitHub 上的默认分支） | 所有改动都在这里；功能分支从它分出来，做完合回来 |
 | `feat/*`、`fix/*` | 从 `fork` 分出来的单个功能 | 合回 `fork` 后删除 |
 
-首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）；当前是 `v0.4.2-fork.3`。对应的 DSH 版本：0.2.2-rc.5。
+首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）；当前是 `v0.4.2-fork.4`。对应的 DSH 版本：0.2.2-rc.5。
 
 与上游设计文档的出入：上游在 `docs/vision.md` 第 1 条和 `docs/plans/2026-10-09-context-and-memory.md` 里写明“不提供手动新会话入口”，并在 v0.3.10 删除了相关界面和接口（上游 PR #2039、#2042；同类请求 Issue #2040 被以 won't do 关闭）。本 fork 有意恢复并扩展了这部分，上游文档保持原样，没有改。
 
@@ -37,6 +37,7 @@
 - 「转到后台并换新段」是现有的“将当前工作转到后台”再加一次换段：正在跑的活变成后台任务，之后照常向主聊天汇报，不会丢；新的一段是干净的。
 - 旧段归档，往上翻仍然看得到。
 - 一段开出来以后没有新消息进来，就不能再开（`fork.3` 起）。Bot 回的那句交接确认、压缩后的检查点、DS Bot 自己放进来的通知（群的开场白、目标帖、转后台的通知）都不算新消息；用户或其他 Bot 的消息、群里的一轮、定时提醒才算。宿主拒绝时返回 `bot/fresh`，界面提示“这段会话已经是新的”。
+- 按钮会自己变灰（`fork.4` 起）：「新会话」「空白会话」在它所在那段已经是新的时候、成员行上的「新会话」在该成员在本群的会话已经是新的时候、「全部开新会话」在所有成员的本群会话都已经是新的时候，按钮置灰、不能点，鼠标悬停显示“这段会话已经是新的”。界面通过 `fresh-parts` 端点读这个判断，回合开始或结束时重新读一次；刚点完的一瞬间可能还没变灰，宿主仍然会拒绝。
 - 群详情的成员行上有「新会话」按钮：该成员在这个群里空闲时，把它在这个群的会话换到新的一段（带交接）。群里不提供空白换段。
 - 没有恢复：会话列表、切回旧段、Bot 忙时开并行会话、“交给管家判断”。
 
@@ -62,6 +63,30 @@
 
 每个被换的成员各调一次模型写交接说明，成员多的群要等一会儿。
 
+## 功能五：后台命令跟着 Bot 的会话走
+
+背景：Bot 把一条慢命令放到后台（`run_in_background`，或等够了自动转后台）后，命令变成 DSH 的后台 job，归**启动它的那个 DSH 会话**所有，别的会话读不了。Bot 的聊天一换段就是换 DSH 会话。原来的处理有两个毛病：换段时旧段被归档，还在跑的 job 跟着被杀；就算 job 刚好在归档前跑完，完成通知也会转到新段，但通知里只写“用 `job_output` 去读”，新段里读必然报 “job belongs to another session”，输出超过 2048 字节时（DSH 不把它塞进通知）Bot 就拿不到。
+
+现在的行为（`fork.4` 起）：
+
+- 换段时旧段还有 job 在跑，就先不归档这段；它自己不再调模型，只等 job。
+- `job_list` 在新段里能看到这些 job；`job_output`（含 `wait` 阻塞等待、超时、截断）和 `job_kill` 在新段里也能用。做法是以 job 所属的那段的身份调用 DSH 自己的这三个工具，等待、读取、截断都是 DSH 原生行为，DS Bot 只做转发。
+- job 结束后的完成通知转到新段，并带上输出（超过 32K 字节只带末尾，前面注明省略了多少字节）；这条通知照样叫醒新段一轮。
+- 输出交到新段、job 都结束以后，才归档旧段。
+- Bot 自己的聊天、群里 Bot 的会话、`task_start` 的任务会话，三种都按这套走；停止一个任务时，它留在早先段里的 job 也一起停。
+- 手动「新会话」仍然在 Bot 有活时（含早先段里的 job）提示“Bot 在忙”，不放行；自动换段不受影响，到了该换时 job 不会再被杀。
+
+范围与已知限制：
+
+- DSH 重启后 job 就没了（DSH 原生如此），新段里读会提示 job 不存在。
+- 子代理是另一套归属，这次没动；`task_start` 的后台任务机制不变。
+
+## 功能六：看得到当前会话用了多少上下文
+
+背景：上游界面的上下文占用条（输入框下面那个小圆圈加百分比，点开有系统的、工具的、消息的拆分）DS Bot 原来整行藏掉了，只在 Bot 详情的运行统计里显示一个“Context N%”，看不到具体用量。
+
+现在的行为（`fork.4` 起）：直接复用 DSH 自己的上下文占用条，显示在 Bot 聊天输入框下面，和原生界面一致：悬停/点开看已用 token / 窗口大小和拆分。群聊界面不是 DSH 的对话界面，没有这个条。
+
 ## 功能二：后台任务结束后可以续跑
 
 背景：上游的后台任务是一次性的，结束（完成、停止、失败、被重启打断）之后就不能再发消息。任务被误停或断网打断后，它积累的上下文就够不着了。
@@ -78,19 +103,21 @@
 
 | 文件 | 改动 |
 |---|---|
-| `parts.js` | `startSwitch` 增加 `manual`、`blank` 两个选项；`moveOn` 里：`manual` 和自动换段一样让模型写交接笔记（原因换成“用户开了新会话”，写不出来时照样换段），`blank` 不写笔记、不生成交接页、不标记 `handoffPending`；`handoffPackage` 增加 `manual` 的原因文案；新增 `newPart(sessionId, { blank })` 和 `compactNow(sessionId)`，并挂到 `rt` 上；`newPart` 里用 `partHasArrived` 拒绝还没有新消息的一段（`bot/fresh`），判断用 `OPENING_ROLES` 排除 DS Bot 自己的开场消息 |
-| `prompt.js` | `TEAM_RULES` 加一条“已加载的技能不重复加载” |
-| `channel.js` | `new-part` 端点增加 `manual: true` 模式（支持 `blank`、`roomId`）；不带 `manual` 时仍是原来的溢出恢复；新增 `compact-now` 端点 |
-| `bot-tasks.js` | 新增 `resumeTask(bot, task)`；`deliverToTask` 遇到已结束的任务先调用它再投递；`task_send` 工具不再拒绝已结束的任务 |
+| `parts.js` | `startSwitch` 增加 `manual`、`blank` 两个选项；`moveOn` 里：`manual` 和自动换段一样让模型写交接笔记（原因换成“用户开了新会话”，写不出来时照样换段），`blank` 不写笔记、不生成交接页、不标记 `handoffPending`；`handoffPackage` 增加 `manual` 的原因文案；新增 `newPart(sessionId, { blank })` 和 `compactNow(sessionId)`，并挂到 `rt` 上；`newPart` 里用 `partHasArrived` 拒绝还没有新消息的一段（`bot/fresh`），判断用 `OPENING_ROLES` 排除 DS Bot 自己的开场消息。`fork.4` 起：`partHasArrived` 改成接收会话 id；新增 `rt.partIsFresh`（给按钮判灰）、`jobParts`/`keepForJobs`/`closeJobPart`/`adoptJobParts`/`rt.jobSettledIn`/`rt.jobPartsOf`/`rt.jobsOf`（换段时旧段还有 job 就不归档，等它结束并交完后才归档），`forward` 增加 `{ from }` 并给完成通知补输出，`runSwitch`/`handOnHeld` 里的归档改成“有 job 先留着” |
+| `steer.js` | `fork.4` 起：新增 `rt.withJobOutput`（把 DSH 完成通知里那段“用 job_output 读”换成真正的输出）和 `jobToolsExecute`（`job_output`/`job_kill`/`job_list` 以 job 所属那段的身份调用 DSH 自己的工具，跨段可用），并订阅 job 结算事件去收尾旧段 |
+| `jobs.js` | `fork.4` 起：`job-list`/`job-read`/`job-kill` 通过 `ownerOf` 找 job 所属的那一段（当前段或早先留下的段），不再只认当前会话 |
+| `channel.js` | `new-part` 端点增加 `manual: true` 模式（支持 `blank`、`roomId`）；不带 `manual` 时仍是原来的溢出恢复；新增 `compact-now` 端点；`fork.4` 起新增 `fresh-parts` 端点（给按钮判灰，返回每个会话是不是已经是新的） |
+| `bot-tasks.js` | 新增 `resumeTask(bot, task)`；`deliverToTask` 遇到已结束的任务先调用它再投递；`task_send` 工具不再拒绝已结束的任务；`fork.4` 起 `stopTask` 和任务回合结束的判断把早先段里的 job 也算上 |
 | `../shared/remote-endpoints.js` | `compact-now` 加入 `TEAM_ENDPOINTS`（每个端点都必须归类，否则 `test/phone.test.js` 失败） |
 
 ### 客户端（`ds-bot/src/client/`）
 
 | 文件 | 改动 |
 |---|---|
-| `team-actions.js` | 新增 `startNewPart`、`condenseNow` |
-| `details-drawer.js` | 新增 `ContextRow`（「上下文」栏和三个按钮，忙时的两个选择）；成员列表的标题栏改用 `MembersHead`；`MemberRow` 里渲染 `NewMemberPart` |
-| `member-status.js` | 新增 `NewMemberPart`（群成员行上的「新会话」）；新增 `MembersHead`（成员列表的标题栏：「全部开新会话」、停止全部、结果三行）和它用的 `startNewParts`、`newPartsResultLines` |
+| `team-actions.js` | 新增 `startNewPart`、`condenseNow`；`fork.4` 起新增 `freshParts` |
+| `details-drawer.js` | 新增 `ContextRow`（「上下文」栏和三个按钮，忙时的两个选择）；成员列表的标题栏改用 `MembersHead`；`MemberRow` 里渲染 `NewMemberPart`；`fork.4` 起新增 `useFreshParts`，三个换段按钮在会话已经是新的时候置灰 |
+| `member-status.js` | 新增 `NewMemberPart`（群成员行上的「新会话」）；新增 `MembersHead`（成员列表的标题栏：「全部开新会话」、停止全部、结果三行）和它用的 `startNewParts`、`newPartsResultLines`；`fork.4` 起两者都按 `fresh`/`isFresh` 置灰 |
+| `styles.js` | `fork.4` 起去掉把输入框下面整行藏掉的 `[data-composer-dock]{display:none}`，让 DSH 自己的上下文占用条显示出来 |
 | `api.js` | `bot/fresh` 算作用户看得懂的拒绝，不记成客户端错误 |
 | `bot-tasks.js` | `TaskReaderView` 增加输入框；`TASKS_CSS` 增加 `.bt-tread-reply` |
 | `i18n.js`、`locales/ja.js`、`ko.js`、`es.js`、`fr.js`、`de.js` | 各加 22 个词条（见下） |
@@ -103,8 +130,9 @@
 
 | 文件 | 改动 |
 |---|---|
-| `manual-parts.test.js` | 新增：换段（模型写了说明、说明写不出来两种）、还没有新消息的一段不能再开、空白换段、忙时拒绝、群成员、立即压缩 |
-| `member-status.test.js` | 新增“全部开新会话”：每个成员都发起，在干活的和本来就是新的分别计数 |
+| `manual-parts.test.js` | 新增：换段（模型写了说明、说明写不出来两种）、还没有新消息的一段不能再开、空白换段、忙时拒绝、群成员、立即压缩；`fork.4` 起补“早先段还有 job 时拒绝换段”和“判断会话是不是新的 / 会话的 job 合起来算” |
+| `member-status.test.js` | 新增“全部开新会话”：每个成员都发起，在干活的和本来就是新的分别计数；`fork.4` 起补“全都会话都是新的时按钮置灰” |
+| `jobs.test.js` | `fork.4` 起新增：`job-list`/`job-read`/`job-kill` 能读到会话早先段里的 job |
 | `bot-tasks.test.js` | 新增“续跑已结束的任务”的用例 |
 | `parallel-parts.test.js` | 改写两条：旧端点仍不存在；`new-part`、`compact-now` 把什么交给宿主 |
 | `right-panel.test.js` | 改写一条：每个 Bot 都显示「上下文」栏，没有 Sessions 列表 |
@@ -126,9 +154,12 @@
    - 交付交接页的那段包在 `if (!job.blank)` 里，设置 `handoffPending` 的那段有 `!job.blank &&`。
 
    如果上游新增了“换段时一定要做的事”，想一下空白换段要不要做。`newPart` 里 `partHasArrived` 那段拒绝（还没有新消息的一段不再开）也要还在。
+   - `fork.4` 的 job 跟随也在 `parts.js`：`runSwitch` 和 `handOnHeld` 里归档旧段前要判断 `runningJobs(...)`，有 job 就 `keepForJobs` 而不是 `archiveSession`；`forward` 的第四个参数 `{ from }` 和 `withJobOutput` 要还在；`adoptJobParts` 的开机调用在 `ctx.effect` 那段 `RESUME_DELAY_MS` 计时器里。上游若重写了归档或 `forward`，按这个意图重新接上。
+   - `steer.js` 的 `jobToolsExecute`（`shadowShells` 里挂了第二个 `tools/execute` 监听）和 `rt.withJobOutput` 是新增的独立部分，冲突时两边都留。
 2. **`ds-bot/src/host/prompt.js`**：`TEAM_RULES` 里我们加了一条“已加载的技能不重复加载”。上游也常改这份规则，冲突时两边都留，只确认这一条还在。
 3. **`ds-bot/src/client/member-status.js`**：群详情成员列表的标题栏（人数、「全部开新会话」、停止全部）在我们加的 `MembersHead` 里，`details-drawer.js` 的 `GroupOverview` 不再自己画这一行。上游动了成员列表时注意这一点。
 4. **`ds-bot/client.js`**：这是生成物。冲突时取上游的版本，然后在 `ds-bot/` 运行 `npm run build` 重新生成。
+5. **`ds-bot/src/client/styles.js` 的 `[data-composer-dock]`**：我们删掉了原来把输入框下面整行藏掉的 `display:none!important`（`fork.4` 起显示 DSH 的上下文占用条）。上游若重新加了藏起来的规则，要按我们的意图删掉。
 5. **六个语言文件**：上游也会加词条。冲突时两边都保留；`test/i18n.test.js` 会指出缺哪个。
 6. **`details-drawer.js`、`bot-tasks.js`、`member-status.js`**：上游界面改动频繁。我们的新增都是独立的组件或独立的一段，冲突时把两边都留下。
 7. **上游可能再次删掉相关代码或测试**。合并后跑一遍 `npm test`，看 `manual-parts.test.js`、`member-status.test.js` 和 `bot-tasks.test.js` 里新增的用例是否还通过。
@@ -144,7 +175,7 @@ npm run lint
 
 ## 安装和更新
 
-- 安装：`github:lscatfish/DS-Bot#v0.4.2-fork.3&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填这一个地址；或用 `dsh plugin --profile <profile> add <同样的地址>`。卸载和重装只动 profile 里的插件包，不动 `~/.dsh/bot/` 和 `~/.dsh/sessions/` 里的数据。
+- 安装：`github:lscatfish/DS-Bot#v0.4.2-fork.4&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填这一个地址；或用 `dsh plugin --profile <profile> add <同样的地址>`。卸载和重装只动 profile 里的插件包，不动 `~/.dsh/bot/` 和 `~/.dsh/sessions/` 里的数据。
 - `#` 后面要用版本标签，不要用分支名。DS Bot 的更新检查只认版本号形式的引用，用分支名装上后永远不会检查更新。
 - 版本号的约定：`<上游版本>-fork.N`。写在 `ds-bot/package.json` 的 `version` 和 `package-lock.json` 的两处，Release 的标签同名（前面加 `v`），并且不勾选 pre-release（GitHub 的 `releases/latest` 不返回预发布）。这样应用内的更新提示在 fork 自己的版本之间能用：`0.4.2-fork.1` 到 `0.4.2-fork.2`，合并上游 0.4.3 之后是 `0.4.3-fork.1`。
 - 应用内的更新提示只认安装来源：从我们自己的仓库装的，查的是我们仓库的 Release，上游发新版不会覆盖。要同步上游的新功能，走上面“合并上游更新”的路子，再发一个新的 Release。

@@ -30,7 +30,7 @@ import { RESUME_DELAY_MS } from './resume.js'
 import { clip, createClock, escapeRegExp, estimateTokens, reminderPrompts, splitRef, textOf } from './text.js'
 import { pageThinkingMs } from './thinking.js'
 import { viaOf } from '../shared/im-platforms.js'
-import { isMissingSessionError, ownChatSessions, pushThreadPart, successorOfMovedPart, threadCurrent, threadCurrentOfPart, threadOf, threadOfPart } from './threads.js'
+import { isMissingSessionError, ownChatSessions, pushThreadPart, sameConversation, successorOfMovedPart, threadCurrent, threadCurrentOfPart, threadOf, threadOfPart } from './threads.js'
 import { checkShownView, normalizeView, readViewReply, viewCardText, viewReply, viewReplyText } from 'deep-view/core'
 
 // An ask_user card as the user saw it. The user's reply is often just an option label,
@@ -2022,6 +2022,71 @@ export function install(rt) {
 
   /** @type {Map<string, {botId:string, roomId?:string, carry:any[], info?:any, joined?:any[], resume:boolean, overflow:boolean, cutoff?:boolean, failed?:string, bare?:boolean, folder?:boolean, engine?:boolean, hard:boolean, started?:boolean, moved?:boolean, noteFailed?:boolean}>} */
   const switches = new Map()
+  // Earlier parts that still run background jobs of their own. Archiving a Session stops
+  // its jobs, so a part that moved on with a job running stays until the job settles and
+  // its output reached the part that goes on. They are listed in state.jobParts, so a
+  // restart or a reload finds them.
+  /** @type {Map<string, {finishMove?:() => void}>} */
+  const jobParts = new Map()
+  const runningJobs = (sessionId) => rt.runningJobs?.(sessionId) ?? []
+  // The replaced parts of the conversation `sessionId` goes on in that still run jobs.
+  rt.jobPartsOf = (sessionId) => [...jobParts.keys()].filter(id => sameConversation(state, rt.selfOf(sessionId), id, sessionId))
+  // The jobs running for that conversation: its part's own and those of the parts kept above.
+  rt.jobsOf = (sessionId) => [sessionId, ...rt.jobPartsOf(sessionId)].flatMap(id => rt.runningJobs?.(id) ?? [])
+  // Ends a part kept for its jobs once none runs; DSH may archive it then.
+  async function closeJobPart(sessionId) {
+    if (!jobParts.has(sessionId) || runningJobs(sessionId).length > 0) return
+    const { finishMove } = jobParts.get(sessionId)
+    jobParts.delete(sessionId)
+    if (state.jobParts !== undefined) {
+      delete state.jobParts[sessionId]
+      if (Object.keys(state.jobParts).length === 0) delete state.jobParts
+      await rt.save().catch(error => rt.warn('ds-bot: saving the parts kept for their jobs failed: %s', error))
+    }
+    await ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
+      .then(() => { finishMove?.(); rt.forgetLocalAgentSession?.(sessionId) })
+      .catch(error => rt.warn('ds-bot: earlier part %s not archived: %s', sessionId, error))
+  }
+  function keepForJobs(sessionId, finishMove) {
+    jobParts.set(sessionId, { finishMove })
+    state.jobParts ??= {}
+    state.jobParts[sessionId] = true
+    ctx.logger.info('ds-bot: earlier part %s stays while its background jobs run', sessionId)
+  }
+  // After a restart or a reload: a part kept for its jobs is kept again while a job of its
+  // own still runs, and archived otherwise.
+  async function adoptJobParts() {
+    await rt.load()
+    if (rt.readOnly() !== undefined || ctx.fiber?.uid === null) return
+    for (const sessionId of Object.keys(state.jobParts ?? {})) {
+      if (!jobParts.has(sessionId)) jobParts.set(sessionId, {})
+    }
+    for (const sessionId of Array.from(jobParts.keys())) {
+      if (runningJobs(sessionId).length === 0) await closeJobPart(sessionId)
+    }
+  }
+  rt.adoptJobParts = adoptJobParts
+  // DSH announces a settlement to the part that owns the job, whose step hands the notice
+  // on and then ends the part. A settlement nobody announces leaves nothing to wait for.
+  rt.jobSettledIn = (sessionId) => {
+    if (sessionId === undefined || !jobParts.has(sessionId)) return
+    setTimeout(() => {
+      const agent = ctx.get('agents')?.get(sessionId)
+      if (agent === undefined || (agent.status === 'idle' && agent.inbox.nextTurn.length === 0 && agent.inbox.nextStep.length === 0)) {
+        void closeJobPart(sessionId)
+      }
+    }, 0).unref?.()
+  }
+  // A part kept for its jobs ends once what it handed on is delivered.
+  const closeAfterHandOver = (sessionId) => {
+    if (!jobParts.has(sessionId)) return
+    const agent = ctx.get('agents')?.get(sessionId)
+    if (agent !== undefined) void agent.whenIdle().then(() => closeJobPart(sessionId)).catch(() => {})
+  }
+  // A completion notice carries the output of its job from the part that owns it (steer.js).
+  const withJobOutput = (messages, from) => (typeof rt.withJobOutput !== 'function'
+    ? Promise.resolve(messages)
+    : Promise.all(messages.map(message => rt.withJobOutput(message, typeof from === 'function' ? from(message) : from))))
   // Parts whose move to their working folder failed, and the time before which it is
   // not tried again.
   const folderRetry = new Map()
@@ -2197,8 +2262,10 @@ export function install(rt) {
   }
 
   // Input for an earlier part goes on in the current one: a browser may still show the
-  // old part, and a turn stopped for a switch hands on what it claimed.
-  async function forward(owner, messages, target = currentOf(owner)) {
+  // old part, and a turn stopped for a switch hands on what it claimed. `from` is that
+  // earlier part: a job notice of it carries the job's output, and once the input is
+  // delivered a part kept for its jobs may end.
+  async function forward(owner, messages, target = currentOf(owner), { from } = {}) {
     if (target === undefined || messages.length === 0) return
     await rt.ensureCapabilities(target)
     const agent = await rt.resolveAgent(target)
@@ -2206,7 +2273,7 @@ export function install(rt) {
     // including prompts the target already claimed out of its inbox before flush failed.
     const { seenTransferIds, seenExchangeIds } = collectTargetSeen(agent)
     let flushNeeded = false
-    for (const message of messages) {
+    for (const message of await withJobOutput(messages, from)) {
       const kind = message.source?.kind
       // DSH's notice of a folder change is about the Session it was queued in; the part
       // that goes on has its own folder, which its handoff names.
@@ -2239,6 +2306,7 @@ export function install(rt) {
       if (explicitTransfer === undefined && exchangeId !== undefined) seenExchangeIds.add(exchangeId)
     }
     if (flushNeeded) await ctx.sessions.flush(agent.session)
+    if (from !== undefined) closeAfterHandOver(from)
   }
 
   // The plugin's own fiber is disposed (a reload, or DSH closing): every service
@@ -2755,11 +2823,13 @@ export function install(rt) {
           }
         }
         const toForward = []
+        const sourceOf = new Map()
         for (let i = 0; i < ready.length; i += 1) {
           const entry = ready[i]
           if (entry.owner.runtimeLost === true && entry.agent?.session !== undefined) {
             for (const unread of unreadRequestsForRuntimeLost(entry.agent.session, entry.sessionId, entry.owner.runtimeLostContext ?? {})) {
               toForward.push(unread)
+              sourceOf.set(unread, entry.sessionId)
             }
           }
           for (const msg of entry.held) {
@@ -2768,15 +2838,19 @@ export function install(rt) {
             const ex = msg.source?.exchangeId
             const superseded = (key !== undefined && latestTransferPart.get(key) > i)
               || (explicitTransfer === undefined && ex !== undefined && latestExchangePart.get(ex) > i)
-            if (!superseded) toForward.push(msg)
+            if (!superseded) {
+              toForward.push(msg)
+              sourceOf.set(msg, entry.sessionId)
+            }
           }
         }
-        await forward(ready[ready.length - 1].owner, toForward, target)
+        await forward(ready[ready.length - 1].owner, await withJobOutput(toForward, message => sourceOf.get(message)), target)
         // Target admission is now durable on disk: remove acknowledged originals at once
         // so a later switch of `target` before reminder/archive cleanup cannot replay
         // prompts `target` already answered.
-        for (const { agent, held } of ready) {
+        for (const { agent, held, sessionId } of ready) {
           if (agent !== undefined) removeForMove(agent, held)
+          closeAfterHandOver(sessionId)
         }
       } catch (error) {
         retryNeeded = true
@@ -2813,12 +2887,15 @@ export function install(rt) {
             stopActivity: true,
             resolveTarget: () => threadTargetOf(sessionId, owner),
           })
-          await ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
-            .then(() => finishMove?.())
-            .catch(error => {
-              if (finishMove !== undefined) throw error
-              rt.warn('ds-bot: earlier part %s not archived: %s', sessionId, error)
-            })
+          if (runningJobs(sessionId).length > 0) keepForJobs(sessionId, finishMove)
+          else {
+            await ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
+              .then(() => finishMove?.())
+              .catch(error => {
+                if (finishMove !== undefined) throw error
+                rt.warn('ds-bot: earlier part %s not archived: %s', sessionId, error)
+              })
+          }
           delete state.switching[sessionId]
           await rt.save()
         } catch (error) {
@@ -3032,15 +3109,19 @@ export function install(rt) {
         }
         throw error
       }
-      await ctx.workspaceRegistry.archiveSession(agent.id, { stopActivity: true })
-        .then(() => {
-          finishMove?.()
-          rt.forgetLocalAgentSession?.(agent.id)
-        })
-        .catch(error => {
-          if (finishMove !== undefined) job.kept = true
-          rt.warn('ds-bot: earlier part %s not archived: %s', agent.id, error)
-        })
+      // A part with a job of its own still running stays: archiving it would stop the job.
+      if (runningJobs(agent.id).length > 0) keepForJobs(agent.id, finishMove)
+      else {
+        await ctx.workspaceRegistry.archiveSession(agent.id, { stopActivity: true })
+          .then(() => {
+            finishMove?.()
+            rt.forgetLocalAgentSession?.(agent.id)
+          })
+          .catch(error => {
+            if (finishMove !== undefined) job.kept = true
+            rt.warn('ds-bot: earlier part %s not archived: %s', agent.id, error)
+          })
+      }
     }
   }
 
@@ -3412,7 +3493,7 @@ export function install(rt) {
       const runtimeLostUnread = hasRuntimeLostUnread
         ? unreadRequestsForRuntimeLost(session, agent.id, job, { markOriginSent: true })
         : []
-      await forward(job, [...runtimeLostUnread, ...carry, ...held], freshId)
+      await forward(job, [...runtimeLostUnread, ...carry, ...held], freshId, { from: agent.id })
       // Migrate buffered silent entries after forward succeeds so entry.ledger stays
       // intact until freshId actually flushes (or takes them on pre-step), and a failed
       // forward never leaves duplicate silent notes on both old and new parts.
@@ -3430,7 +3511,7 @@ export function install(rt) {
     job.carriedIds.clear()
     // Input the old part claimed while the rest moved goes on after it.
     for (let late = job.carry.splice(0); late.length > 0; late = job.carry.splice(0)) {
-      await forward(job, late, threadTargetOf(agent.id, job)).catch((error) => {
+      await forward(job, late, threadTargetOf(agent.id, job), { from: agent.id }).catch((error) => {
         job.kept = true
         try { restore(agent, late) } catch {}
         throw error
@@ -3514,7 +3595,7 @@ export function install(rt) {
     if (past !== undefined && !rt.isBotSession(agent.id)) {
       const target = threadTargetOf(agent.id, past)
       if (target !== undefined && target !== agent.id) {
-        await forward(past, payload.messages, target).catch(error => rt.warn('ds-bot: input for %s was not handed on: %s', agent.id, error))
+        await forward(past, payload.messages, target, { from: agent.id }).catch(error => rt.warn('ds-bot: input for %s was not handed on: %s', agent.id, error))
       }
       return takeOverStep(agent, payload)
     }
@@ -3998,7 +4079,7 @@ export function install(rt) {
   }
 
   ctx.effect(() => {
-    const timer = setTimeout(() => void heldBack().catch(error => rt.warn('ds-bot: handing on input kept in earlier parts failed: %s', error)), RESUME_DELAY_MS)
+    const timer = setTimeout(() => void adoptJobParts().then(heldBack).catch(error => rt.warn('ds-bot: handing on input kept in earlier parts failed: %s', error)), RESUME_DELAY_MS)
     timer.unref?.()
     return () => {
       clearTimeout(timer)
@@ -4886,8 +4967,8 @@ export function install(rt) {
   // opens a part with does not count — the handoff package, a group's kickoff, a goal post,
   // the notice that a turn moved to the background — nor the checkpoint or the Bot's fixed
   // answer to the handoff, so a part that was just started anew or condensed stays new.
-  async function partHasArrived(agent) {
-    for await (const event of rt.eventsBackwards(agent.id, AbortSignal.timeout(HANDOFF_READ_MS), HISTORY_SCAN_PAGES, {})) {
+  async function partHasArrived(sessionId) {
+    for await (const event of rt.eventsBackwards(sessionId, AbortSignal.timeout(HANDOFF_READ_MS), HISTORY_SCAN_PAGES, {})) {
       const source = event.data?.source
       if (event.type === 'tool/call') return true
       if (event.type === 'assistant/message' && textOf(event.data?.message?.content).trim() !== HANDOFF_ACK) return true
@@ -4896,12 +4977,24 @@ export function install(rt) {
     return false
   }
 
+  // Whether the conversation `place` names is already new, so that "New session" rests
+  // instead of refusing: a member's conversation in a group by `botId` and `roomId`, else
+  // the Bot's own chat, at `sessionId` or at its current part.
+  rt.partIsFresh = async (place) => {
+    const botId = String(place?.botId ?? '')
+    const target = place?.roomId !== undefined
+      ? rt.roomOf(String(place.roomId))?.sessions?.[botId]
+      : typeof place?.sessionId === 'string' && rt.chatOwners.has(place.sessionId) ? place.sessionId : rt.chatOf(botId)
+    if (target === undefined) return false
+    return !await partHasArrived(target).catch(() => false)
+  }
+
   // "New session" in a Bot's chat: the user's own move to a fresh part. The model writes
   // the handoff note first, as it does when a long part moves on; without a usable note
   // the fresh part opens with the handoff package alone. `blank` moves the same way and
-  // the fresh part opens with nothing. Either way the part it replaces is archived,
-  // which stops what runs in it, so a Bot that works starts no new part; and a part in
-  // which nothing arrived yet is already new, so it does not move. A member's
+  // the fresh part opens with nothing. The part it replaces is archived, which stops what
+  // runs in it, so a Bot that works starts no new part, a background job included; and a
+  // part in which nothing arrived yet is already new, so it does not move. A member's
   // conversation in a group moves the handoff way only.
   async function newPart(sessionId, { blank = false } = {}) {
     await rt.load()
@@ -4911,12 +5004,13 @@ export function install(rt) {
     if (blank && place.roomId !== undefined) throw Object.assign(new Error('A blank part starts only in a Bot\'s own conversation'), { code: 'bot/invalid' })
     if (switches.has(sessionId)) throw Object.assign(new Error('This conversation is already moving to a new part'), { code: 'bot/busy' })
     const agent = await rt.resolveAgent(sessionId)
-    // A job list that cannot be read proves nothing and counts as busy.
-    const jobs = rt.runningJobs?.(sessionId)
-    if (!isAgentIdle(agent) || rt.hasSubagents?.(sessionId) === true || rt.waitsForApproval?.(sessionId) === true || !Array.isArray(jobs) || jobs.length > 0) {
+    // A job list that cannot be read proves nothing and counts as busy; a job the
+    // conversation still has running in an earlier part counts as well.
+    const jobs = [sessionId, ...rt.jobPartsOf(sessionId)].map(id => rt.runningJobs?.(id))
+    if (!isAgentIdle(agent) || rt.hasSubagents?.(sessionId) === true || rt.waitsForApproval?.(sessionId) === true || jobs.some(list => !Array.isArray(list) || list.length > 0)) {
       throw Object.assign(new Error('The Bot is working; wait for it to finish or stop it first'), { code: 'bot/busy' })
     }
-    if (!await partHasArrived(agent)) {
+    if (!await partHasArrived(sessionId)) {
       throw Object.assign(new Error('This conversation is already new: nothing has arrived in it since it started'), { code: 'bot/fresh' })
     }
     if (await startSwitch(agent, { manual: true, idle: true, ...(blank ? { blank: true } : {}) }) !== true) {

@@ -178,6 +178,10 @@ test('a new session is refused while the Bot works, and the part stays', async (
     ['a subagent works', run => { run.rt.hasSubagents = () => true }],
     ['an approval waits', run => { run.rt.waitsForApproval = () => true }],
     ['a background job runs', run => { run.rt.runningJobs = () => [{ id: 'j1', status: 'running' }] }],
+    ['a job of an earlier part still runs', run => {
+      run.rt.jobPartsOf = () => ['s0']
+      run.rt.runningJobs = id => (id === 's0' ? [{ id: 'j1', status: 'running' }] : [])
+    }],
     ['the job list cannot be read', run => { run.rt.runningJobs = () => undefined }],
   ]) {
     const run = makeHarness()
@@ -215,6 +219,23 @@ test('a blank part starts only in a Bot\'s own conversation; a group member move
   assert.deepEqual(room.segments.b1.map(segment => segment.sessionId), ['g1'])
   assert.match(textOf(run.followed[0]), /your conversation in the group chat "Room"/)
   assert.equal(run.bot.sessionId, 's1', "the Bot's own chat stays")
+})
+
+test('whether a conversation is already new tells the button when to rest', async () => {
+  // Nothing but what DS Bot opens a part with and the Bot's answer to it: already new.
+  const opened = makeHarness({ events: async function* () {
+    yield { type: 'assistant/message', seq: 2, time: 2, data: { message: { role: 'assistant', content: [{ type: 'text', text: 'Noted. I have my handoff note and carry on from here.' }] } } }
+    yield { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'bot', form: 'relay', role: 'handoff', senderName: 'DS Bot', handoff: true }, content: [{ type: 'text', text: '[Handoff · part 2]' }] } }
+  } })
+  assert.equal(await opened.rt.partIsFresh({ botId: 'b1' }), true)
+  assert.equal(await opened.rt.partIsFresh({ botId: 'b1', sessionId: 's1' }), true)
+  // A user message arrived: not new any more.
+  const used = makeHarness()
+  assert.equal(await used.rt.partIsFresh({ botId: 'b1' }), false)
+  // The jobs of a conversation are its part's own and those of the parts kept for theirs.
+  used.rt.jobPartsOf = () => ['s0']
+  used.rt.runningJobs = id => (id === 's0' ? [{ id: 'j1' }] : [{ id: 'j2' }])
+  assert.deepEqual(used.rt.jobsOf('s1').map(job => job.id), ['j2', 'j1'])
 })
 
 test('condense now asks for the checkpoint in place, and is refused while the Bot works', async () => {

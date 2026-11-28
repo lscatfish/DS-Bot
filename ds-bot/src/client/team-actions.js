@@ -321,6 +321,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       ...(roomId ? { roomId } : {}),
       ...(blank ? { blank: true } : {}),
     })),
+    // Whether each conversation is already new, so that "New session" can rest.
+    freshParts: places => call('fresh-parts', { places }),
     // "Condense now": a checkpoint in the Bot's current part.
     condenseNow: (botId, sessionId) => after(call('compact-now', { botId, ...(sessionId ? { sessionId } : {}) })),
     folders: () => call('folders'),

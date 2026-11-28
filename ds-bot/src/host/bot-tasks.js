@@ -1228,8 +1228,11 @@ export function install(rt) {
       // foreground delivery failed (e.g. disk full).
       rt.cancelApprovals?.(sessionId)
       const jobs = ctx.get?.('jobs')
-      for (const job of rt.runningJobs?.(sessionId) ?? []) {
-        try { jobs?.kill(job.id, sessionId, reason) } catch { /* already ended */ }
+      // A job the task keeps running from an earlier part of its own goes with it.
+      for (const owner of [sessionId, ...(rt.jobPartsOf?.(sessionId) ?? [])]) {
+        for (const job of rt.runningJobs?.(owner) ?? []) {
+          try { jobs?.kill(job.id, owner, reason) } catch { /* already ended */ }
+        }
       }
       ctx.get('agents')?.get(sessionId)?.cancel({ kind: 'hook', reason: 'ds-bot: task stopped' })
     }
@@ -3586,8 +3589,8 @@ export function install(rt) {
         return
       }
     }
-    // 6. Still waiting on background shell jobs inside this task.
-    if ((rt.runningJobs?.(task.sessionId)?.length ?? 0) > 0) return
+    // 6. Still waiting on background shell jobs inside this task, from its earlier parts included.
+    if ([task.sessionId, ...(rt.jobPartsOf?.(task.sessionId) ?? [])].some(id => (rt.runningJobs?.(id)?.length ?? 0) > 0)) return
     // 7. Still waiting on an approval card.
     if (rt.waitsForApproval?.(task.sessionId)) {
       if (task.status !== 'waiting_approval') {

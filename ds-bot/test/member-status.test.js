@@ -150,6 +150,11 @@ test('"New session for all" starts a fresh part for every member and reports the
   assert.equal(calls.length, 8)
   const readOnly = MembersHead({ title: 'Members · 4', room, members, entries: [], roster: { ...team, readOnly: true }, actions })
   assert.deepEqual(readOnly.children.map(child => child.props?.className), ['bt-members-head'])
+  // While every member's conversation here is already new, the button rests and says why.
+  const resting = MembersHead({ title: 'Members · 4', room, members, entries: [], roster: team, actions, isFresh: () => true })
+    .children[0].children[1].children[0]
+  assert.equal(resting.props.disabled, true)
+  assert.match(resting.props.title, /already new/)
 })
 // The capsule's label and what a click on it asks for.
 const dock = (sessionId, work) => {
