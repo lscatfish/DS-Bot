@@ -1221,6 +1221,73 @@ test('bot-task-read excludes inherited foreground chat history, renders task-bri
   env.rt.readOnly = () => undefined
 })
 
+// A task that ended continues on a follow-up: it runs again in its own Session and
+// reports again. Its last report is read first; a task whose Sessions are being
+// retired stays closed.
+test('a follow-up continues an ended task in its own Session, and it reports again', async (t) => {
+  const env = await startEnv()
+  t.after(env.stop)
+  const dmA = env.agentMap.get('dm-a')
+  const textOf = message => (message?.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('')
+  await env.tool('task_start').execute({ title: 'Quarterly report', brief: 'Draft the quarterly report' }, execOf(dmA))
+  const task = env.rt.botOf('a').tasks[0]
+  const agent = env.agentMap.get(task.sessionId)
+  const reports = () => env.deliveries.filter(item => item.role === 'task-report' && item.taskId === task.id)
+  const delivered = () => [...agent.followups, ...agent.steers]
+  const taken = new Set()
+  const runTurn = async (turn, reply) => {
+    // The task's turn reads what it was sent, as a Session logs the message it takes.
+    for (const message of delivered()) {
+      if (taken.has(message)) continue
+      taken.add(message)
+      await env.emit(task.sessionId, 'user/message', { source: message.source, content: message.content })
+    }
+    await env.emit(task.sessionId, 'turn/start', { turn })
+    await env.emit(task.sessionId, 'assistant/message', { turn, message: { role: 'assistant', content: [{ type: 'text', text: reply }] } })
+    await env.emit(task.sessionId, 'turn/end', { turn, reason: { kind: 'completed' } })
+  }
+  // The Bot's chat reads each report it was sent, which is what clears its pending mark.
+  const readReports = async () => {
+    for (const message of dmA.followups.filter(item => item.source?.role === 'task-report')) {
+      await env.emit('dm-a', 'turn/start', { turn: 1 })
+      await env.emit('dm-a', 'user/message', { source: message.source, content: message.content })
+      await env.emit('dm-a', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+    }
+  }
+
+  await runTurn(1, 'First draft done.')
+  await waitFor(() => task.status === 'completed' && reports().length === 1)
+  // While its report is still unread, the task stays closed.
+  const early = await env.callApi('bot-task-send', { botId: 'a', taskId: task.id, text: 'Now add the appendix.' })
+  assert.equal(early.ok, false)
+  assert.match(early.error.message, /still reporting/)
+  await readReports()
+
+  // From the task's reader...
+  const sent = await env.callApi('bot-task-send', { botId: 'a', taskId: task.id, text: 'Now add the appendix.' })
+  assert.equal(sent.ok, true, JSON.stringify(sent))
+  assert.equal(task.status, 'running')
+  assert.equal(task.endedAt, undefined)
+  assert.equal(env.rt.taskOwners.get(task.sessionId)?.taskId, task.id)
+  assert.ok(delivered().some(message => textOf(message).endsWith('Now add the appendix.')))
+  await runTurn(2, 'Appendix added.')
+  await waitFor(() => task.status === 'completed' && reports().length === 2)
+  assert.match(reports()[1].text, /Appendix added\./)
+  await readReports()
+
+  // ...and by the Bot's own tool.
+  assert.equal(await env.tool('task_send').execute({ task: task.id, text: 'Add the sources too.' }, execOf(dmA)), `Sent follow-up to task "${task.title}" (${task.id}).`)
+  assert.equal(task.status, 'running')
+  await runTurn(3, 'Sources added.')
+  await waitFor(() => task.status === 'completed' && reports().length === 3)
+
+  // A task whose Sessions are being retired cannot be continued.
+  env.rt.state.retiredTasks = [{ botId: 'a', sessionIds: [task.sessionId] }]
+  const retired = await env.callApi('bot-task-send', { botId: 'a', taskId: task.id, text: 'Once more.' })
+  assert.equal(retired.ok, false)
+  assert.match(retired.error.message, /retired/)
+})
+
 test('spawnBotHandoffTask never forks busy foreground session, passes delegation prompt cleanly, and isolates foreground chat', async (t) => {
   const team = makeTeam({
     bots: {

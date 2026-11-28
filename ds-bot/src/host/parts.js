@@ -1889,7 +1889,7 @@ export function install(rt) {
       : `${head} It is the note written at the end of part ${segment.noteFrom}, carried over unchanged; anything newer is in the messages below, and read_own_chat finds the rest.)\n\n${note}`
   }
 
-  function handoffPackage({ room, self = false, segment, lines, number, resume, overflow, cutoff, runtimeLost = false, failed, bare, folder, engine, preset }) {
+  function handoffPackage({ room, self = false, segment, lines, number, resume, overflow, cutoff, runtimeLost = false, failed, bare, folder, engine, preset, manual }) {
     const where = room === undefined ? 'your own chat with the user'
       : self ? `the group chat "${room.name}"` : `your conversation in the group chat "${room.name}"`
     const lookup = room === undefined
@@ -1903,7 +1903,8 @@ export function install(rt) {
             : cutoff ? 'the previous part kept being cut off at the output limit'
               : folder !== undefined ? `${self ? 'the group\'s' : 'your'} working folder changed to ${folder}`
                 : preset ? 'your agent preset changed'
-                  : 'the previous part grew long'
+                  : manual ? 'the user started a new conversation'
+                    : 'the previous part grew long'
     const { recent, earlier, tools = [], unlisted, complete } = lines
     const omitted = [
       ...(unlisted > 0 ? [`(${unlisted} older messages are not listed.)`] : []),
@@ -2842,12 +2843,15 @@ export function install(rt) {
     if (typeof id === 'string' && id !== '') autoSwitchChains.delete(id)
   }
 
-  function startSwitch(agent, { idle = false, resume = false, carry = [], carriedIds, info, joined, overflow = false, runtimeLost = false, failed, bare = false, folder = false, cutoff = false, engine = false, preset = false, hard = overflow || runtimeLost || folder || engine || cutoff || preset } = {}) {
+  // `manual`: the user asked for the move, so no handoff note is written by the model and
+  // the fresh part opens with the deterministic package. `blank`: the same move, and the
+  // fresh part opens with nothing from the part it replaces.
+  function startSwitch(agent, { idle = false, resume = false, carry = [], carriedIds, info, joined, overflow = false, runtimeLost = false, failed, bare = false, blank = false, folder = false, manual = false, cutoff = false, engine = false, preset = false, hard = overflow || runtimeLost || folder || engine || cutoff || preset || manual } = {}) {
     const place = placeOf(agent.id)
     if (place === undefined || switches.has(agent.id) || readOnly()) return false
     if (idle && !isAgentIdle(agent)) return false
     const resumeOrigin = resume || place.botId === undefined ? rt.holdImOrigin?.(agent.id) : undefined
-    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, resumeOrigin, overflow, runtimeLost, failed, bare, folder, engine, preset, hard, cutoff, since: Date.now() }
+    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, resumeOrigin, overflow, runtimeLost, failed, bare, blank, folder, manual, engine, preset, hard, cutoff, since: Date.now() }
     switches.set(agent.id, job)
     const done = runSwitch(agent, job)
       .catch(error => {
@@ -3124,7 +3128,7 @@ export function install(rt) {
     const taskRoom = taskEntry?.roomId !== undefined ? rt.roomOf(taskEntry.roomId) : undefined
     const effectiveRoom = room ?? taskRoom
     const budget = Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4))
-    const readLines = () => (job.bare ? { recent: [], earlier: [], tools: [], unlisted: 0, complete: true } : handoffLines(agent.id, { budget, group: effectiveRoom !== undefined, number, activeTurn: job.resume === true }))
+    const readLines = () => (job.bare || job.blank ? { recent: [], earlier: [], tools: [], unlisted: 0, complete: true } : handoffLines(agent.id, { budget, group: effectiveRoom !== undefined, number, activeTurn: job.resume === true }))
     const previous = parts.slice(0, -1).findLast(part => part?.endedAt !== undefined && !Number.isInteger(part.throughSeq)) ?? parts.at(-2)
     const previousNote = segmentNoteOf(previous)
     const earlierNote = previousNote ? { note: previousNote, noteFrom: previous.noteFrom ?? previous.number } : {}
@@ -3153,7 +3157,7 @@ export function install(rt) {
     let failure
     const local = localPart(session)
     // The group's own Session only relays; it has no route a note could be written with.
-    if (!job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined) {
+    if (!job.manual && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined) {
       try {
         const noteSignal = AbortSignal.any([signal, AbortSignal.timeout(NOTE_TIMEOUT_MS)])
         written = local ? await writeLocalNote(agent, noteSignal, { folder: job.folder }) : await writeNote(agent, noteSignal, { folder: job.folder })
@@ -3180,7 +3184,7 @@ export function install(rt) {
     const fallback = written !== undefined ? undefined
       : job.engine ? 'engine'
       : job.runtimeLost === true ? 'runtime-lost'
-      : whole ? 'whole' : job.failed !== undefined ? 'failure' : job.overflow ? 'overflow' : job.cutoff === true ? 'cutoff' : job.preset ? 'preset' : 'failed'
+      : whole ? 'whole' : job.failed !== undefined ? 'failure' : job.overflow ? 'overflow' : job.cutoff === true ? 'cutoff' : job.preset ? 'preset' : job.manual ? 'manual' : 'failed'
     const noteBody = written !== undefined ? written.note : earlierNote.note
     const noteFrom = written !== undefined ? undefined : earlierNote.noteFrom
     carried ??= await readLines()
@@ -3264,7 +3268,8 @@ export function install(rt) {
     // Mark handoffPending before flipping the current-part pointer so a crash between
     // rt.save() and flush #1 lets handOnHeld() reconstruct and deliver the same routable
     // handoff package (including reply routing & joined requests, without stale rpcId).
-    if (state.switching[agent.id] !== undefined) {
+    // A blank part has no package to deliver again, so it is never marked.
+    if (!job.blank && state.switching[agent.id] !== undefined) {
       const sanitizedInfo = resume && job.info ? carryOriginSource({}, job.info) : undefined
       if (hasRuntimeLostUnread) {
         state.switching[agent.id].runtimeLost = true
@@ -3361,29 +3366,32 @@ export function install(rt) {
           pinCurrentTurn: !hasRuntimeLostUnread,
         })
       }
-      const text = handoffPackage({ room: effectiveRoom, self: bot === undefined, segment, lines: budgeted, number: number + 1, resume: handoffResume, overflow: job.overflow, cutoff: job.cutoff === true, runtimeLost: job.runtimeLost === true, failed: job.failed, bare: job.bare, folder, engine, preset: job.preset })
-      freshParts.set(freshId, estimateTokens(text))
-      const handoffSrc = handoffSource(job, handoffResume, { omitOrigin: hasRuntimeLostUnread })
-      const matchesHandoff = (m) => m?.source?.handoff === true
-        && (handoffSrc.exchangeId === undefined || m.source?.exchangeId === handoffSrc.exchangeId)
-      fresh.followup(createUserMessage({ content: [{ type: 'text', text }], source: handoffSrc }))
-      const handoffConfirmed = await confirmHandoffFlushed(fresh, matchesHandoff, { justQueued: true })
-      if (handoffConfirmed) {
-        // Handoff package is now durably flushed to the fresh part: clear the pending flag
-        // in memory (persisted on the switch's final save; even on a hard crash before that
-        // save, ensureHandoffDelivered sees the flushed handoff on fresh and skips cleanly).
-        if (state.switching[agent.id] !== undefined) {
-          delete state.switching[agent.id].handoffPending
-          delete state.switching[agent.id].handoffMeta
-          job.handoffCleared = true
+      // A blank part starts with nothing from the part it replaces: no note, no messages.
+      if (!job.blank) {
+        const text = handoffPackage({ room: effectiveRoom, self: bot === undefined, segment, lines: budgeted, number: number + 1, resume: handoffResume, overflow: job.overflow, cutoff: job.cutoff === true, runtimeLost: job.runtimeLost === true, failed: job.failed, bare: job.bare, folder, engine, preset: job.preset, manual: job.manual })
+        freshParts.set(freshId, estimateTokens(text))
+        const handoffSrc = handoffSource(job, handoffResume, { omitOrigin: hasRuntimeLostUnread })
+        const matchesHandoff = (m) => m?.source?.handoff === true
+          && (handoffSrc.exchangeId === undefined || m.source?.exchangeId === handoffSrc.exchangeId)
+        fresh.followup(createUserMessage({ content: [{ type: 'text', text }], source: handoffSrc }))
+        const handoffConfirmed = await confirmHandoffFlushed(fresh, matchesHandoff, { justQueued: true })
+        if (handoffConfirmed) {
+          // Handoff package is now durably flushed to the fresh part: clear the pending flag
+          // in memory (persisted on the switch's final save; even on a hard crash before that
+          // save, ensureHandoffDelivered sees the flushed handoff on fresh and skips cleanly).
+          if (state.switching[agent.id] !== undefined) {
+            delete state.switching[agent.id].handoffPending
+            delete state.switching[agent.id].handoffMeta
+            job.handoffCleared = true
+          }
+        } else {
+          // The successor claimed the handoff out of its inbox across flush before
+          // user/message was logged. Keep handoffPending and skip archiving until
+          // heldBack() confirms the logged user/message, while still staging parked/unread
+          // prompts onto fresh immediately so newer prompts cannot overtake them and IM
+          // origin routing stays intact.
+          job.kept = true
         }
-      } else {
-        // The successor claimed the handoff out of its inbox across flush before
-        // user/message was logged. Keep handoffPending and skip archiving until
-        // heldBack() confirms the logged user/message, while still staging parked/unread
-        // prompts onto fresh immediately so newer prompts cannot overtake them and IM
-        // origin routing stays intact.
-        job.kept = true
       }
       const heldIds = new Set(held.map(m => m?.id).filter(Boolean))
       for (const message of job.carry.splice(0)) {
@@ -4861,6 +4869,59 @@ export function install(rt) {
     if (id !== undefined && !rt.isBotSession?.(id) && rt.roomOf?.(id) === undefined) forgetSessionParts(id)
   })
 
+  // "New session" in a Bot's chat: the user's own move to a fresh part. The fresh part
+  // opens with the deterministic handoff package and no note is written by the model.
+  // `blank` moves the same way and the fresh part opens with nothing. Either way the
+  // part it replaces is archived, which stops what runs in it, so a Bot that works
+  // starts no new part. A member's conversation in a group moves the handoff way only.
+  async function newPart(sessionId, { blank = false } = {}) {
+    await rt.load()
+    if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+    const place = placeOf(sessionId)
+    if (place?.botId === undefined) throw Object.assign(new Error("Only a Bot's own conversation can start a fresh part"), { code: 'bot/invalid' })
+    if (blank && place.roomId !== undefined) throw Object.assign(new Error('A blank part starts only in a Bot\'s own conversation'), { code: 'bot/invalid' })
+    if (switches.has(sessionId)) throw Object.assign(new Error('This conversation is already moving to a new part'), { code: 'bot/busy' })
+    const agent = await rt.resolveAgent(sessionId)
+    // A job list that cannot be read proves nothing and counts as busy.
+    const jobs = rt.runningJobs?.(sessionId)
+    if (!isAgentIdle(agent) || rt.hasSubagents?.(sessionId) === true || rt.waitsForApproval?.(sessionId) === true || !Array.isArray(jobs) || jobs.length > 0) {
+      throw Object.assign(new Error('The Bot is working; wait for it to finish or stop it first'), { code: 'bot/busy' })
+    }
+    if (await startSwitch(agent, { manual: true, idle: true, ...(blank ? { blank: true } : {}) }) !== true) {
+      throw Object.assign(new Error('The new session did not start; the Bot stays in its current one'), { code: 'bot/failed' })
+    }
+    return true
+  }
+
+  // "Condense now": the checkpoint the steward asks for, on the user's request. The Bot
+  // keeps this part; its older messages give way to a checkpoint and the latest stay.
+  async function compactNow(sessionId) {
+    await rt.load()
+    if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+    const place = placeOf(sessionId)
+    if (place?.botId === undefined) throw Object.assign(new Error("Only a Bot's own conversation can be condensed"), { code: 'bot/invalid' })
+    if (switches.has(sessionId)) throw Object.assign(new Error('This conversation is already moving to a new part'), { code: 'bot/busy' })
+    if (condensing.has(sessionId)) throw Object.assign(new Error('This conversation is already being condensed'), { code: 'bot/busy' })
+    const agent = await rt.resolveAgent(sessionId)
+    if (!isAgentIdle(agent) || rt.hasSubagents?.(sessionId) === true || rt.waitsForApproval?.(sessionId) === true) {
+      throw Object.assign(new Error('The Bot is working; wait for it to finish or stop it first'), { code: 'bot/busy' })
+    }
+    const lines = await contextLines(agent.session)
+    if (lines === undefined || (!localPart(agent.session) && engineOf(agent) === undefined)) {
+      throw Object.assign(new Error('This conversation cannot be condensed here'), { code: 'bot/invalid' })
+    }
+    let condensed
+    try {
+      condensed = await agent.runMaintenance(signal => condense(agent, lines, { inTurn: false, signal }))
+    } catch (error) {
+      if (error?.code !== 'busy' && error?.code !== 'cancelled') throw error
+      throw Object.assign(new Error('The Bot is working; wait for it to finish or stop it first'), { code: 'bot/busy' })
+    }
+    // Undefined when a turn got in first, or when a local CLI offers no condensing.
+    if (condensed === undefined) throw Object.assign(new Error('This conversation cannot be condensed here'), { code: 'bot/invalid' })
+    return true
+  }
+
   // User-initiated recovery escape hatch for continuous unrecoverable context overflow
   // when automatic part switching cannot make room (L6): starts a clean bare part
   // without carrying the overflowing tail so the user is never stuck.
@@ -5001,5 +5062,5 @@ export function install(rt) {
     }
   }
 
-  Object.assign(rt, { clock, partsOf, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, agentPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, openTaskPart, forkForegroundPart, forgetSessionParts, recoverOverflowPart, recoverMissingSession, isSwitchingPart: id => switches.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, noteDefaultPresetPending, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain })
+  Object.assign(rt, { clock, partsOf, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, agentPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, openTaskPart, forkForegroundPart, newPart, compactNow, forgetSessionParts, recoverOverflowPart, recoverMissingSession, isSwitchingPart: id => switches.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, noteDefaultPresetPending, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain })
 }

@@ -13,7 +13,7 @@ import { FolderMenu } from './folder-menu.js'
 import { MemoryRow } from './memory-panel.js'
 import { ScheduleSummary } from './schedules.js'
 import { useGlide, useMorph } from './motion.js'
-import { MemberApprovals, MemberState, StopMemberWork, StopRoomWork, useMemberWork, workState } from './member-status.js'
+import { MemberApprovals, MemberState, NewMemberPart, StopMemberWork, StopRoomWork, useMemberWork, workState } from './member-status.js'
 import { canSetGoal, goalView, hasGoalAdmin } from './goal.js'
 import { PermissionPicker, presetDanger, presetName } from './permission-picker.js'
 import { TaskBoard } from './task-board.js'
@@ -71,6 +71,43 @@ export function RunStats({ bot, part, running, actions }) {
     shown.map((entry, index) => h(Fragment, { key: entry.key },
       index > 0 ? h('span', { className: 'bt-run-sep', 'aria-hidden': true }, '·') : null,
       h('span', { title: entry.title }, entry.text))))
+}
+
+// The Bot's context on the user's own hand: a fresh part with a handoff or blank, or a
+// checkpoint in place. A working Bot starts no new part. Its turn can move to the
+// background first; the new part starts once the fresh foreground is there.
+function ContextRow({ bot, part, running, roster, actions, useWork, run, attempt }) {
+  const [ask, setAsk] = useState(null)
+  const [moving, setMoving] = useState(false)
+  const background = useWork?.(work => work.canBackground?.[part]) ?? null
+  // The question is for a working Bot only: once it is idle the buttons act at once.
+  useEffect(() => { if (!running) setAsk(null) }, [running])
+  if (roster.readOnly || typeof actions.startNewPart !== 'function') return null
+  // Without a part, the host takes the Bot's current one.
+  const start = (blank, sessionId) => run(actions.startNewPart(bot.id, { sessionId, blank }))
+  const condense = () => run(actions.condenseNow(bot.id, part))
+  const working = t('The Bot is working; wait for it to finish or stop it first')
+  const moveThenStart = async () => {
+    const blank = ask.blank
+    setMoving(true)
+    // The turn keeps this part as its background task, so the fresh foreground is another part.
+    const moved = await attempt(actions.moveToBackground(bot.id, part, background.turn))
+    if (moved !== undefined) await start(blank)
+    setMoving(false)
+    setAsk(null)
+  }
+  return h('div', { className: 'bt-drawer-model' },
+    h('div', { className: 'bt-section-title' }, t('Context')),
+    h('div', { className: 'bt-actions' },
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving, title: t('A new part with a handoff note and the latest messages'), onClick: () => (running ? setAsk({ blank: false }) : void start(false, part)) }, t('New session')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving, title: t('A new part that starts empty'), onClick: () => (running ? setAsk({ blank: true }) : void start(true, part)) }, t('Blank session')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: running || moving, title: running ? working : t('Write a checkpoint and stay in this part'), onClick: () => void condense() }, t('Condense now'))),
+    ask === null ? null : h('div', { className: 'bt-actions', role: 'status' },
+      h('span', { className: 'bt-note' }, t('{name} is working', { name: bot.name })),
+      background !== null && typeof actions.moveToBackground === 'function'
+        ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving, onClick: () => void moveThenStart() }, t('Move to background and start anew'))
+        : null,
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => setAsk(null) }, t('Wait'))))
 }
 
 // The Bot's browser inside the details page: its tabs as small window cards in the
@@ -190,7 +227,8 @@ function MemberRow({ member, entry, room, roster, actions }) {
             h('span', { className: 'bt-member-name' }, member.name),
             room.admin === member.id ? h('span', { className: 'bt-tag' }, t('Admin')) : null),
           h(MemberState, { entry, bot: member, room, roster }))),
-      h(StopMemberWork, { entry, bot: member, room, actions })),
+      h(StopMemberWork, { entry, bot: member, room, actions }),
+      h(NewMemberPart, { entry, bot: member, room, roster, actions })),
     h(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) }))
 }
 
@@ -302,6 +340,10 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const run = promise => Promise.resolve(promise)
     .then(() => { setError(''); return true })
     .catch(failure => { setError(failure?.message ?? String(failure)); return false })
+  // As `run`, and hands back what the action answered.
+  const attempt = promise => Promise.resolve(promise)
+    .then((value) => { setError(''); return value })
+    .catch(failure => { setError(failure?.message ?? String(failure)); return undefined })
   const share = () => {
     const transcript = sessionsRef.current
       ? transcriptOf(sessionsRef.current, part, bot?.name ?? room?.name ?? t('Bot'), roster.exchangeTurns[part])
@@ -388,6 +430,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
       bot && activeTab === 'computer' ? h(ComputerView, { bot, actions, hooks: { useComputer } }) : null,
       bot && activeTab === 'details' ? [
         h(RunStats, { key: 'stats', bot, part, running, actions }),
+        h(ContextRow, { key: 'context', bot, part, running, roster, actions, useWork, run, attempt }),
         h('div', { key: 'model', className: 'bt-drawer-model' },
           h('div', { className: 'bt-section-title' }, t('Model')),
           h(ModelMenu, { bot, roster, actions, run, wide: true, inline: true }),

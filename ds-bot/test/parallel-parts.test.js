@@ -148,16 +148,44 @@ test('a retired parallel part whose archive fails is retried at the next start',
   assert.deepEqual(saved(first.home).bots.w1.segments.map(segment => segment.sessionId), ['w1', 'w4', 'w3'])
 })
 
-test('manual session-switch and new-session endpoints are removed', async (t) => {
+test('an earlier part cannot be switched back to; a new session starts from the current part', async (t) => {
   const { call, rt } = await team(t)
   const openRes = await call('bot-open-part', { botId: 'w1', sessionId: 'w1' })
   assert.equal(openRes.ok, false)
   assert.equal(openRes.error.code, 'bot/not-found')
-  const newRes = await call('bot-new-part', { botId: 'w1' })
-  assert.equal(newRes.ok, false)
-  assert.equal(newRes.error.code, 'bot/not-found')
+  const legacy = await call('bot-new-part', { botId: 'w1' })
+  assert.equal(legacy.ok, false)
+  assert.equal(legacy.error.code, 'bot/not-found')
   assert.equal(rt.switchPart, undefined)
-  assert.equal(rt.newPart, undefined)
+  assert.equal(typeof rt.newPart, 'function')
+})
+
+// What `new-part` with `manual` and `compact-now` hand the host: the Bot's current part,
+// or a member's conversation in a group.
+test("new-part and compact-now name the Bot's current part, or a group member's", async (t) => {
+  const { call, rt } = await team(t)
+  await call('state')
+  const asked = []
+  rt.newPart = async (...args) => { asked.push(args); return true }
+  rt.compactNow = async (...args) => { asked.push(args); return true }
+  assert.equal((await call('new-part', { botId: 'w1', manual: true })).ok, true)
+  assert.deepEqual(asked.pop(), ['w2', { blank: false }])
+  assert.equal((await call('new-part', { botId: 'w1', manual: true, blank: true })).ok, true)
+  assert.deepEqual(asked.pop(), ['w2', { blank: true }])
+  assert.equal((await call('compact-now', { botId: 'w1' })).ok, true)
+  assert.deepEqual(asked.pop(), ['w2'])
+  // A member's conversation in a group.
+  rt.state.rooms.r1 = { id: 'r1', name: 'Room', members: ['w1'], sessions: { w1: 'g2' }, segments: {} }
+  assert.equal((await call('new-part', { botId: 'w1', manual: true, roomId: 'r1' })).ok, true)
+  assert.deepEqual(asked.pop(), ['g2'])
+  delete rt.state.rooms.r1.sessions.w1
+  const none = await call('new-part', { botId: 'w1', manual: true, roomId: 'r1' })
+  assert.equal(none.ok, false)
+  assert.equal(none.error.code, 'bot/invalid')
+  assert.match(none.error.message, /has no session in this group yet/)
+  const outsider = await call('new-part', { botId: 'm1', manual: true, roomId: 'r1' })
+  assert.equal(outsider.error.code, 'bot/invalid')
+  assert.deepEqual(asked, [])
 })
 
 test('folding legacy openParts never archives the Bot current foreground session', async (t) => {

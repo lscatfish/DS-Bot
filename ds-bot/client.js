@@ -1970,6 +1970,22 @@ var JA = {
   "Interrupted": "中断されました",
   "Moved from chat": "メイン会話から移動",
   "Move to background": "バックグラウンドへ",
+  "Context": "コンテキスト",
+  "Blank session": "空のセッション",
+  "Condense now": "今まとめる",
+  "A new part with a handoff note and the latest messages": "引き継ぎメモと最新のメッセージを含む新しいパート",
+  "A new part that starts empty": "空から始まる新しいパート",
+  "Write a checkpoint and stay in this part": "チェックポイントを書いてこのパートに留まる",
+  "The Bot is working; wait for it to finish or stop it first": "この Bot は作業中です。完了するまで待つか、先に停止してください",
+  "The new session did not start; the Bot stays in its current one": "新しいセッションを開始できませんでした。この Bot は現在のセッションのままです",
+  "This conversation cannot be condensed here": "この会話はここではまとめられません",
+  "This Bot has no session in this group yet": "この Bot はまだこのグループにセッションがありません",
+  "Start a new session for {name} in this group": "このグループで {name} の新しいセッションを開始",
+  "Started": "開始しました",
+  "{name} is working": "{name} は作業中です",
+  "Move to background and start anew": "バックグラウンドへ移して新しく始める",
+  "Wait": "待つ",
+  "Continue this task…": "このタスクを続ける…",
   "Moving…": "移動中…",
   "Move current work to background": "現在の作業をバックグラウンドへ移動",
   "Answer or dismiss the open card first": "先に開いているカードに回答するか閉じてください",
@@ -5654,6 +5670,22 @@ var KO = {
   "Interrupted": "중단됨",
   "Moved from chat": "메인 대화에서 이동",
   "Move to background": "백그라운드로",
+  "Context": "컨텍스트",
+  "Blank session": "빈 세션",
+  "Condense now": "지금 압축",
+  "A new part with a handoff note and the latest messages": "인계 메모와 최근 메시지가 포함된 새 파트",
+  "A new part that starts empty": "빈 상태로 시작하는 새 파트",
+  "Write a checkpoint and stay in this part": "체크포인트를 쓰고 이 파트에 머물기",
+  "The Bot is working; wait for it to finish or stop it first": "이 봇은 작업 중입니다. 끝날 때까지 기다리거나 먼저 중지하세요",
+  "The new session did not start; the Bot stays in its current one": "새 세션을 시작하지 못했습니다. 이 봇은 현재 세션에 그대로 있습니다",
+  "This conversation cannot be condensed here": "이 대화는 여기서 압축할 수 없습니다",
+  "This Bot has no session in this group yet": "이 봇은 아직 이 그룹에 세션이 없습니다",
+  "Start a new session for {name} in this group": "이 그룹에서 {name}의 새 세션 시작",
+  "Started": "시작됨",
+  "{name} is working": "{name}이(가) 작업 중입니다",
+  "Move to background and start anew": "백그라운드로 옮기고 새로 시작",
+  "Wait": "기다리기",
+  "Continue this task…": "이 작업 계속하기…",
   "Moving…": "이동 중…",
   "Move current work to background": "현재 작업을 백그라운드로 옮기기",
   "Answer or dismiss the open card first": "열려 있는 카드에 먼저 응답하거나 닫아 주세요",
@@ -9341,6 +9373,22 @@ var ES = {
   "Interrupted": "Interrumpida",
   "Moved from chat": "Movida desde el chat",
   "Move to background": "Pasar a segundo plano",
+  "Context": "Contexto",
+  "Blank session": "Sesión en blanco",
+  "Condense now": "Condensar ahora",
+  "A new part with a handoff note and the latest messages": "Una parte nueva con una nota de traspaso y los últimos mensajes",
+  "A new part that starts empty": "Una parte nueva que empieza vacía",
+  "Write a checkpoint and stay in this part": "Escribir un punto de control y quedarse en esta parte",
+  "The Bot is working; wait for it to finish or stop it first": "El Bot está trabajando; espera a que termine o deténlo primero",
+  "The new session did not start; the Bot stays in its current one": "La nueva sesión no se inició; el Bot sigue en la actual",
+  "This conversation cannot be condensed here": "Esta conversación no se puede condensar aquí",
+  "This Bot has no session in this group yet": "Este Bot aún no tiene una sesión en este grupo",
+  "Start a new session for {name} in this group": "Iniciar una sesión nueva para {name} en este grupo",
+  "Started": "Iniciada",
+  "{name} is working": "{name} está trabajando",
+  "Move to background and start anew": "Pasar a segundo plano y empezar de nuevo",
+  "Wait": "Esperar",
+  "Continue this task…": "Continuar esta tarea…",
   "Moving…": "Moviendo…",
   "Move current work to background": "Pasar el trabajo actual a segundo plano",
   "Answer or dismiss the open card first": "Responde o cierra primero la tarjeta abierta",
@@ -12986,6 +13034,22 @@ var FR = {
   "Interrupted": "Interrompue",
   "Moved from chat": "Déplacée depuis le chat",
   "Move to background": "En arrière-plan",
+  "Context": "Contexte",
+  "Blank session": "Session vide",
+  "Condense now": "Condenser maintenant",
+  "A new part with a handoff note and the latest messages": "Une nouvelle partie avec une note de passation et les derniers messages",
+  "A new part that starts empty": "Une nouvelle partie qui commence vide",
+  "Write a checkpoint and stay in this part": "Écrire un point de reprise et rester dans cette partie",
+  "The Bot is working; wait for it to finish or stop it first": "Le Bot travaille ; attendez la fin ou arrêtez-le d’abord",
+  "The new session did not start; the Bot stays in its current one": "La nouvelle session n’a pas démarré ; le Bot reste dans la session actuelle",
+  "This conversation cannot be condensed here": "Cette conversation ne peut pas être condensée ici",
+  "This Bot has no session in this group yet": "Ce Bot n’a pas encore de session dans ce groupe",
+  "Start a new session for {name} in this group": "Démarrer une nouvelle session pour {name} dans ce groupe",
+  "Started": "Démarrée",
+  "{name} is working": "{name} travaille",
+  "Move to background and start anew": "Mettre en arrière-plan et repartir à neuf",
+  "Wait": "Attendre",
+  "Continue this task…": "Continuer cette tâche…",
   "Moving…": "Déplacement…",
   "Move current work to background": "Déplacer le travail en cours en arrière-plan",
   "Answer or dismiss the open card first": "Répondez ou fermez d’abord la carte ouverte",
@@ -16670,6 +16734,22 @@ var DE = {
   "Interrupted": "Unterbrochen",
   "Moved from chat": "Aus dem Chat verschoben",
   "Move to background": "In den Hintergrund",
+  "Context": "Kontext",
+  "Blank session": "Leere Sitzung",
+  "Condense now": "Jetzt verdichten",
+  "A new part with a handoff note and the latest messages": "Ein neuer Teil mit Übergabenotiz und den neuesten Nachrichten",
+  "A new part that starts empty": "Ein neuer Teil, der leer beginnt",
+  "Write a checkpoint and stay in this part": "Einen Checkpoint schreiben und in diesem Teil bleiben",
+  "The Bot is working; wait for it to finish or stop it first": "Der Bot arbeitet; warte, bis er fertig ist, oder stoppe ihn zuerst",
+  "The new session did not start; the Bot stays in its current one": "Die neue Sitzung wurde nicht gestartet; der Bot bleibt in der aktuellen",
+  "This conversation cannot be condensed here": "Diese Unterhaltung kann hier nicht verdichtet werden",
+  "This Bot has no session in this group yet": "Dieser Bot hat in dieser Gruppe noch keine Sitzung",
+  "Start a new session for {name} in this group": "Neue Sitzung für {name} in dieser Gruppe starten",
+  "Started": "Gestartet",
+  "{name} is working": "{name} arbeitet",
+  "Move to background and start anew": "In den Hintergrund schieben und neu beginnen",
+  "Wait": "Warten",
+  "Continue this task…": "Diese Aufgabe fortsetzen…",
   "Moving…": "Wird verschoben…",
   "Move current work to background": "Aktuelle Arbeit in den Hintergrund verschieben",
   "Answer or dismiss the open card first": "Beantworte oder schließe zuerst die offene Karte",
@@ -20435,6 +20515,22 @@ var ZH = {
   "Interrupted": "已中断",
   "Moved from chat": "来自主对话",
   "Move to background": "转到后台",
+  "Context": "上下文",
+  "Blank session": "空白会话",
+  "Condense now": "立即压缩",
+  "A new part with a handoff note and the latest messages": "新的一段，带交接说明和最近的消息",
+  "A new part that starts empty": "新的一段，从空白开始",
+  "Write a checkpoint and stay in this part": "写一份检查点，留在当前这一段",
+  "The Bot is working; wait for it to finish or stop it first": "这个 Bot 正在工作，请等它完成或先停止它",
+  "The new session did not start; the Bot stays in its current one": "新会话没有开始，这个 Bot 还在当前会话里",
+  "This conversation cannot be condensed here": "这一段在这里无法压缩",
+  "This Bot has no session in this group yet": "这个 Bot 在本群还没有会话",
+  "Start a new session for {name} in this group": "为 {name} 在本群开始新会话",
+  "Started": "已开始",
+  "{name} is working": "{name} 正在工作",
+  "Move to background and start anew": "转到后台，然后换新的一段",
+  "Wait": "等它做完",
+  "Continue this task…": "继续这个任务…",
   "Moving…": "正在转后台…",
   "Move current work to background": "将当前工作转到后台",
   "Answer or dismiss the open card first": "请先回复或关闭当前卡片",
@@ -23408,6 +23504,17 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     resume: (botId) => after(call2("resume", { botId })),
     // Escape hatch when continuous context overflow prevents auto-switching.
     newPart: (botId, sessionId) => after(call2("new-part", { botId, ...sessionId ? { sessionId } : {} })),
+    // The user's own "New session": a fresh part while the Bot is idle, with the handoff
+    // package unless `blank`. `roomId` names a member's conversation in that group.
+    startNewPart: (botId, { sessionId, roomId, blank: blank3 } = {}) => after(call2("new-part", {
+      botId,
+      manual: true,
+      ...sessionId ? { sessionId } : {},
+      ...roomId ? { roomId } : {},
+      ...blank3 ? { blank: true } : {}
+    })),
+    // "Condense now": a checkpoint in the Bot's current part.
+    condenseNow: (botId, sessionId) => after(call2("compact-now", { botId, ...sessionId ? { sessionId } : {} })),
     folders: () => call2("folders"),
     folderPick: () => call2("folder-pick"),
     folderList: (path2) => call2("folder-list", { path: path2 ?? "" }),
@@ -47152,7 +47259,11 @@ function TaskReaderView({ bot, task, actions }) {
   const [loadingMore, setLoadingMore] = (0, import_react40.useState)(false);
   const [stopping, setStopping] = (0, import_react40.useState)(false);
   const [error, setError] = (0, import_react40.useState)("");
+  const [draft, setDraft] = (0, import_react40.useState)("");
+  const [sending, setSending] = (0, import_react40.useState)(false);
+  const [sentNote, setSentNote] = (0, import_react40.useState)("");
   const scrollRef = (0, import_react40.useRef)(null);
+  const sentTimer = (0, import_react40.useRef)(null);
   const actionsRef = (0, import_react40.useRef)(actions);
   actionsRef.current = actions;
   const reqGenRef = (0, import_react40.useRef)(0);
@@ -47166,6 +47277,7 @@ function TaskReaderView({ bot, task, actions }) {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      clearTimeout(sentTimer.current);
     };
   }, []);
   const loadLatest = (0, import_react40.useCallback)(async (quiet = false, gen = reqGenRef.current, { force = false } = {}) => {
@@ -47278,6 +47390,24 @@ function TaskReaderView({ bot, task, actions }) {
       if (mountedRef.current) setStopping(false);
     });
   };
+  const send = () => {
+    const text = draft.trim();
+    if (text === "" || sending || !botId || !taskId) return;
+    setSending(true);
+    setError("");
+    setSentNote("");
+    setDraft("");
+    void Promise.resolve(actions.sendTask(botId, taskId, text)).then(() => {
+      setSentNote(t("Sent to background task"));
+      sentTimer.current = setTimeout(() => setSentNote(""), 2200);
+      void loadLatest(true, reqGenRef.current, { force: true });
+    }).catch((err) => {
+      setDraft((prev) => prev === "" ? text : prev);
+      if (mountedRef.current) setError(hostText(err?.message ?? String(err)));
+    }).finally(() => {
+      if (mountedRef.current) setSending(false);
+    });
+  };
   if (!bot || !task) return null;
   const latestItems = page?.items ?? [];
   const seqKey = (it) => Number.isInteger(it?.seq) ? `${it.sessionId ?? page?.sessionId ?? ""}:${it.seq}` : null;
@@ -47383,7 +47513,40 @@ function TaskReaderView({ bot, task, actions }) {
         (0, import_react40.createElement)("span", { className: "bt-task-dot", "data-status": task.status, "aria-hidden": true }),
         (0, import_react40.createElement)("span", null, taskStatusLabel(task.status))
       ) : null
-    )
+    ),
+    typeof actions.sendTask === "function" ? (0, import_react40.createElement)(
+      "div",
+      { className: "bt-tread-reply" },
+      (0, import_react40.createElement)(
+        "div",
+        { className: "bt-btask-reply" },
+        (0, import_react40.createElement)("textarea", {
+          className: "bt-btask-input",
+          rows: 1,
+          value: draft,
+          disabled: sending,
+          placeholder: active ? t("Send follow-up or guidance…") : t("Continue this task…"),
+          "aria-label": t("Sending to {title}", { title: task.title }),
+          onChange: (event) => {
+            setDraft(event.target.value);
+            if (error) setError("");
+          },
+          onKeyDown: (event) => {
+            if (event.key !== "Enter" || !sendsOnEnter() || event.shiftKey || isImeComposing(event)) return;
+            event.preventDefault();
+            send();
+          }
+        }),
+        (0, import_react40.createElement)("button", {
+          type: "button",
+          className: "bt-btask-send",
+          disabled: sending || draft.trim() === "",
+          "aria-label": t("Send"),
+          onClick: send
+        }, (0, import_react40.createElement)(ArrowUpIcon))
+      ),
+      sentNote ? (0, import_react40.createElement)("div", { className: "bt-btask-ok", role: "status" }, (0, import_react40.createElement)(CheckIcon), sentNote) : null
+    ) : null
   );
 }
 function DetailsTaskList({ tasks, sessionId, showBot = false, actions, run: run2 }) {
@@ -47564,8 +47727,10 @@ body[data-ds-dark-theme] .bt-btask-btn.is-danger:hover:not(:disabled){background
 .bt-task-foot-go{display:inline-flex;width:13px;height:13px;color:var(--bt-ink-3)}
 .bt-task-foot-go svg{width:13px;height:13px}
 
-/* Right-panel Read-only Task Reader (focused task-only activity log) */
+/* Right-panel Task Reader (focused task-only activity log) with its follow-up bar */
 .bt-tread{display:flex;flex-direction:column;height:100%;min-height:0}
+.bt-tread-reply{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 12px 12px;border-top:.5px solid var(--bt-line)}
+.bt-tread-reply .bt-btask-reply{margin-top:0;background:var(--bt-card)}
 .bt-tread-head{flex:none;padding:10px 14px 10px 10px;border-bottom:.5px solid var(--bt-line);display:flex;flex-direction:column;gap:6px}
 .bt-tread-top{display:flex;align-items:center;gap:6px;min-width:0}
 .bt-tread-back{flex:none;width:26px;height:26px}
@@ -48266,6 +48431,22 @@ function StopMemberWork({ entry, bot, room: room2, actions }) {
     void Promise.resolve(actions.stopMemberWork(room2.id, bot.id)).catch((error) => actions.reportError(error, "stop")).finally(() => setStopping(false));
   };
   return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: stopping, "aria-label": `${t("Stop")} · ${bot.name}`, onClick: stop }, t("Stop"));
+}
+function NewMemberPart({ entry, bot, room: room2, roster, actions }) {
+  const [starting, setStarting] = (0, import_react42.useState)(false);
+  const [started, setStarted] = (0, import_react42.useState)(false);
+  const timer2 = (0, import_react42.useRef)(null);
+  (0, import_react42.useLayoutEffect)(() => () => clearTimeout(timer2.current), []);
+  if (roster?.readOnly || typeof actions.startNewPart !== "function" || entry !== void 0 && entry.state !== "idle") return null;
+  const start = () => {
+    setStarting(true);
+    void Promise.resolve(actions.startNewPart(bot.id, { roomId: room2.id })).then(() => {
+      setStarted(true);
+      timer2.current = setTimeout(() => setStarted(false), 2200);
+    }).catch((error) => actions.reportError?.(error, "new-part")).finally(() => setStarting(false));
+  };
+  const label = t("Start a new session for {name} in this group", { name: bot.name });
+  return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: starting, "aria-label": label, title: label, onClick: start }, started ? t("Started") : t("New session"));
 }
 function StopRoomWork({ room: room2, entries: entries2, actions }) {
   const [stopping, setStopping] = (0, import_react42.useState)(false);
@@ -71077,6 +71258,45 @@ function RunStats({ bot, part, running, actions }) {
     ))
   );
 }
+function ContextRow({ bot, part, running, roster, actions, useWork, run: run2, attempt }) {
+  const [ask, setAsk] = (0, import_react94.useState)(null);
+  const [moving, setMoving] = (0, import_react94.useState)(false);
+  const background = useWork?.((work) => work.canBackground?.[part]) ?? null;
+  (0, import_react94.useEffect)(() => {
+    if (!running) setAsk(null);
+  }, [running]);
+  if (roster.readOnly || typeof actions.startNewPart !== "function") return null;
+  const start = (blank3, sessionId) => run2(actions.startNewPart(bot.id, { sessionId, blank: blank3 }));
+  const condense = () => run2(actions.condenseNow(bot.id, part));
+  const working = t("The Bot is working; wait for it to finish or stop it first");
+  const moveThenStart = async () => {
+    const blank3 = ask.blank;
+    setMoving(true);
+    const moved = await attempt(actions.moveToBackground(bot.id, part, background.turn));
+    if (moved !== void 0) await start(blank3);
+    setMoving(false);
+    setAsk(null);
+  };
+  return (0, import_react94.createElement)(
+    "div",
+    { className: "bt-drawer-model" },
+    (0, import_react94.createElement)("div", { className: "bt-section-title" }, t("Context")),
+    (0, import_react94.createElement)(
+      "div",
+      { className: "bt-actions" },
+      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: moving, title: t("A new part with a handoff note and the latest messages"), onClick: () => running ? setAsk({ blank: false }) : void start(false, part) }, t("New session")),
+      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: moving, title: t("A new part that starts empty"), onClick: () => running ? setAsk({ blank: true }) : void start(true, part) }, t("Blank session")),
+      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: running || moving, title: running ? working : t("Write a checkpoint and stay in this part"), onClick: () => void condense() }, t("Condense now"))
+    ),
+    ask === null ? null : (0, import_react94.createElement)(
+      "div",
+      { className: "bt-actions", role: "status" },
+      (0, import_react94.createElement)("span", { className: "bt-note" }, t("{name} is working", { name: bot.name })),
+      background !== null && typeof actions.moveToBackground === "function" ? (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: moving, onClick: () => void moveThenStart() }, t("Move to background and start anew")) : null,
+      (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => setAsk(null) }, t("Wait"))
+    )
+  );
+}
 function BrowserCards({ bot, sessionId, roster, actions, useBrowserTabs, useBrowserPages }) {
   const state = useBrowserTabs((map) => map[bot.id] ?? EMPTY_TABS);
   const pages = useBrowserPages((map) => map);
@@ -71223,7 +71443,8 @@ function MemberRow({ member, entry, room: room2, roster, actions }) {
           (0, import_react94.createElement)(MemberState, { entry, bot: member, room: room2, roster })
         )
       ),
-      (0, import_react94.createElement)(StopMemberWork, { entry, bot: member, room: room2, actions })
+      (0, import_react94.createElement)(StopMemberWork, { entry, bot: member, room: room2, actions }),
+      (0, import_react94.createElement)(NewMemberPart, { entry, bot: member, room: room2, roster, actions })
     ),
     (0, import_react94.createElement)(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) })
   );
@@ -71367,6 +71588,13 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, roster, a
     setError(failure?.message ?? String(failure));
     return false;
   });
+  const attempt = (promise) => Promise.resolve(promise).then((value) => {
+    setError("");
+    return value;
+  }).catch((failure) => {
+    setError(failure?.message ?? String(failure));
+    return void 0;
+  });
   const share = () => {
     const transcript = sessionsRef.current ? transcriptOf(sessionsRef.current, part, bot?.name ?? room2?.name ?? t("Bot"), roster.exchangeTurns[part]) : "";
     void navigator.clipboard?.writeText(transcript).then(() => {
@@ -71476,6 +71704,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, roster, a
       bot && activeTab === "computer" ? (0, import_react94.createElement)(ComputerView, { bot, actions, hooks: { useComputer } }) : null,
       bot && activeTab === "details" ? [
         (0, import_react94.createElement)(RunStats, { key: "stats", bot, part, running, actions }),
+        (0, import_react94.createElement)(ContextRow, { key: "context", bot, part, running, roster, actions, useWork, run: run2, attempt }),
         (0, import_react94.createElement)(
           "div",
           { key: "model", className: "bt-drawer-model" },

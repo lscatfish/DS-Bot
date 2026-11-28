@@ -5,7 +5,7 @@ import { inkText } from './inks.js'
 import { Elapsed } from './cells.js'
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from './icons.js'
 import { SPRING_TAP, spring, useMorph } from './motion.js'
-import { sendsOnEnter } from './enter-key.js'
+import { isImeComposing, sendsOnEnter } from './enter-key.js'
 import { relativeShort } from './text.js'
 import { alwaysAllowScopeLabel, cleanApprovalReason } from './approval-helpers.js'
 import { hostText, mdLabels, t } from './i18n.js'
@@ -17,7 +17,8 @@ import { hostText, mdLabels, t } from './i18n.js'
 //   surface and spring morph as group Goals: compact bar while closed,
 //   focused single-card pager with Left/Right (←/→) stepping, inline
 //   approvals, Stop / View details, and an inline follow-up bar while open
-// - Right-panel read-only task viewer (`TaskReaderView`) reusing BotPanel
+// - Right-panel task viewer (`TaskReaderView`) reusing BotPanel, with a follow-up bar:
+//   a message continues the task in its own Session, after it ended as before
 // - Details drawer task section (`DetailsTaskList`)
 
 export const ACTIVE_TASK_STATUSES = new Set(['running', 'waiting_work', 'waiting_approval'])
@@ -402,8 +403,8 @@ export function TaskIslandPanel({ bot, room, roster, approvals = [], focusTaskId
               : null)))
 }
 
-// Right-panel read-only task transcript viewer (reuses BotPanel).
-// Never switches `bot.sessionId`.
+// Right-panel task transcript viewer (reuses BotPanel). Never switches `bot.sessionId`.
+// Its follow-up bar goes to the task's own Session; a task that ended continues there.
 export function TaskReaderView({ bot, task, actions }) {
   const [page, setPage] = useState(null)
   const [older, setOlder] = useState([])
@@ -413,7 +414,11 @@ export function TaskReaderView({ bot, task, actions }) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [error, setError] = useState('')
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sentNote, setSentNote] = useState('')
   const scrollRef = useRef(null)
+  const sentTimer = useRef(null)
   const actionsRef = useRef(actions)
   actionsRef.current = actions
   const reqGenRef = useRef(0)
@@ -426,7 +431,7 @@ export function TaskReaderView({ bot, task, actions }) {
 
   useEffect(() => {
     mountedRef.current = true
-    return () => { mountedRef.current = false }
+    return () => { mountedRef.current = false; clearTimeout(sentTimer.current) }
   }, [])
 
   const loadLatest = useCallback(async (quiet = false, gen = reqGenRef.current, { force = false } = {}) => {
@@ -537,6 +542,26 @@ export function TaskReaderView({ bot, task, actions }) {
       .finally(() => { if (mountedRef.current) setStopping(false) })
   }
 
+  const send = () => {
+    const text = draft.trim()
+    if (text === '' || sending || !botId || !taskId) return
+    setSending(true)
+    setError('')
+    setSentNote('')
+    setDraft('')
+    void Promise.resolve(actions.sendTask(botId, taskId, text))
+      .then(() => {
+        setSentNote(t('Sent to background task'))
+        sentTimer.current = setTimeout(() => setSentNote(''), 2200)
+        void loadLatest(true, reqGenRef.current, { force: true })
+      })
+      .catch((err) => {
+        setDraft(prev => (prev === '' ? text : prev))
+        if (mountedRef.current) setError(hostText(err?.message ?? String(err)))
+      })
+      .finally(() => { if (mountedRef.current) setSending(false) })
+  }
+
   if (!bot || !task) return null
   const latestItems = page?.items ?? []
   const seqKey = it => (Number.isInteger(it?.seq) ? `${it.sessionId ?? page?.sessionId ?? ''}:${it.seq}` : null)
@@ -616,7 +641,33 @@ export function TaskReaderView({ bot, task, actions }) {
         ? h('div', { className: 'bt-tread-live' },
             h('span', { className: 'bt-task-dot', 'data-status': task.status, 'aria-hidden': true }),
             h('span', null, taskStatusLabel(task.status)))
-        : null))
+        : null),
+    typeof actions.sendTask === 'function'
+      ? h('div', { className: 'bt-tread-reply' },
+          h('div', { className: 'bt-btask-reply' },
+            h('textarea', {
+              className: 'bt-btask-input',
+              rows: 1,
+              value: draft,
+              disabled: sending,
+              placeholder: active ? t('Send follow-up or guidance…') : t('Continue this task…'),
+              'aria-label': t('Sending to {title}', { title: task.title }),
+              onChange: (event) => { setDraft(event.target.value); if (error) setError('') },
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter' || !sendsOnEnter() || event.shiftKey || isImeComposing(event)) return
+                event.preventDefault()
+                send()
+              },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'bt-btask-send',
+              disabled: sending || draft.trim() === '',
+              'aria-label': t('Send'),
+              onClick: send,
+            }, h(ArrowUpIcon))),
+          sentNote ? h('div', { className: 'bt-btask-ok', role: 'status' }, h(CheckIcon), sentNote) : null)
+      : null)
 }
 
 // Dedicated Tasks tab view inside DetailsDrawer (clean borderless-hover rows grouped into Active & Completed).
@@ -782,8 +833,10 @@ body[data-ds-dark-theme] .bt-btask-btn.is-danger:hover:not(:disabled){background
 .bt-task-foot-go{display:inline-flex;width:13px;height:13px;color:var(--bt-ink-3)}
 .bt-task-foot-go svg{width:13px;height:13px}
 
-/* Right-panel Read-only Task Reader (focused task-only activity log) */
+/* Right-panel Task Reader (focused task-only activity log) with its follow-up bar */
 .bt-tread{display:flex;flex-direction:column;height:100%;min-height:0}
+.bt-tread-reply{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 12px 12px;border-top:.5px solid var(--bt-line)}
+.bt-tread-reply .bt-btask-reply{margin-top:0;background:var(--bt-card)}
 .bt-tread-head{flex:none;padding:10px 14px 10px 10px;border-bottom:.5px solid var(--bt-line);display:flex;flex-direction:column;gap:6px}
 .bt-tread-top{display:flex;align-items:center;gap:6px;min-width:0}
 .bt-tread-back{flex:none;width:26px;height:26px}

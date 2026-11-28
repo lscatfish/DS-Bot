@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { install as partsInstall } from '../src/host/parts.js'
+import { fakeContext } from './fake-ctx.js'
+
+// "New session" and "Condense now" are the user's own hand on a Bot's context. An idle
+// Bot's chat moves to a fresh part that opens with the handoff package, written without
+// the model; blank, it opens with nothing. A Bot that works starts no new part.
+
+const user = (id, text, source = { kind: 'user' }) => ({ id, role: 'user', content: [{ type: 'text', text }], source })
+const textOf = message => (message?.content ?? []).map(block => block.text ?? '').join('')
+const refusal = pattern => error => error?.code === 'bot/busy' && pattern.test(error.message)
+
+// Kai's chat is part `s1`, on a model route; a move makes `s2`.
+function makeHarness({ messages = [user('u1', 'Port the parser')], services = {} } = {}) {
+  const warnings = []
+  const followed = []
+  const created = []
+  const ctx = fakeContext({ services })
+  ctx.logger = { warn: (...args) => warnings.push(args.join(' ')), info() {} }
+  ctx.sessions = { flush: async () => {} }
+  ctx.workspaceRegistry = { archiveSession: async () => {} }
+  ctx.llm = { resolveModelInfo: async () => ({ context: { contextWindow: 200_000 }, defaultMaxTokens: 8_192 }) }
+  const bot = { id: 'b1', name: 'Kai', sessionId: 's1', model: 'deepseek-official/deepseek-chat', segments: [] }
+  const idle = (id, session) => ({
+    id,
+    session,
+    status: 'idle',
+    whenIdle: async () => {},
+    runMaintenance: async job => job(AbortSignal.timeout(10_000)),
+    inbox: { nextStep: [], nextTurn: [] },
+    followup: message => followed.push(message),
+    send: async () => {},
+  })
+  const session = id => ({ id, header: { cwd: '/tmp/team' }, requestHeader: () => ({ config: { provider: 'deepseek-official', model: 'deepseek-chat' }, tools: [] }), deriveMessages: () => messages, toolHistory: () => [] })
+  const agent = idle('s1', session('s1'))
+  const fresh = idle('s2', { ...session('s2'), requestHeader: () => ({ config: {} }), deriveMessages: () => [] })
+  const live = new Map()
+  const rt = {
+    ctx,
+    config: {},
+    state: { bots: { b1: bot }, rooms: {}, prefs: {}, exchanges: [], capabilities: { items: {} }, switching: {}, questions: {}, views: {} },
+    warn: (...args) => warnings.push(args.join(' ')),
+    async save() {
+      if (bot.sessionId) rt.chatOwners.set(bot.sessionId, bot.id)
+    },
+    async load() {},
+    readOnly: () => undefined,
+    botOf: id => rt.state.bots[id],
+    roomOf: () => undefined,
+    selfOf: () => 'b1',
+    chatOf: () => bot.sessionId,
+    sessionOfRoom: () => undefined,
+    isBotSession: id => ['s1', 's2', 'g1'].includes(id),
+    isLocalAgentRef: ref => typeof ref === 'string' && ref.startsWith('local-'),
+    isLocalAgentRoute: route => typeof route === 'string' && route.startsWith('local-'),
+    engineOf: ref => (ref?.startsWith('local-') ? ref.split('/')[0] : 'model'),
+    engineOfBot: subject => rt.engineOf(subject?.model),
+    chatOwners: new Map([['s1', 'b1']]),
+    groupOwners: new Map(),
+    pastOwners: new Map(),
+    roomOwners: new Map(),
+    teamTools: [],
+    live,
+    liveOf: (id) => {
+      if (!live.has(id)) live.set(id, {})
+      return live.get(id)
+    },
+    groupSessionsOf: () => [],
+    // The part's log, newest first: one exchange that had its answer.
+    eventsBackwards: async function* (_sessionId, _signal, _pages, scan) {
+      yield { type: 'assistant/message', seq: 2, time: 2, data: { message: { role: 'assistant', content: [{ type: 'text', text: 'Parser ported.' }] } } }
+      yield { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Port the parser' }] } }
+      if (scan) scan.complete = true
+    },
+    historyEntry: () => undefined,
+    resolveAgent: async id => (id === 's2' ? fresh : agent),
+    createSession: async (...args) => { created.push(args); return 's2' },
+    desiredModel: async subject => subject.model,
+    desiredEffort: async () => undefined,
+    selectSessionModel: async () => {},
+    applyModel: async () => {},
+    applyPermission: async () => {},
+    ensureCapabilities: async () => {},
+    renewMemory: () => {},
+    moveSchedules: async () => {},
+    closeLocalAgentSession: async () => {},
+    teamFolder: () => '/tmp/team',
+    workDirOf: () => '/tmp/team',
+    isFolder: async () => true,
+    tagUsage: list => list,
+    defaultModel: async () => undefined,
+    runningJobs: () => [],
+  }
+  partsInstall(rt)
+  const until = async (check) => {
+    for (let i = 0; i < 200 && !check(); i += 1) await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(check(), 'the move did not finish')
+  }
+  return { ctx, rt, bot, agent, fresh, followed, created, warnings, until }
+}
+
+test('a new session moves an idle Bot to a fresh part with the handoff package, and no note is written', async () => {
+  const run = makeHarness()
+  assert.equal(await run.rt.newPart('s1'), true)
+  await run.until(() => run.bot.sessionId === 's2' && !run.rt.isSwitchingPart('s1'))
+  assert.deepEqual(run.bot.segments.map(segment => segment.sessionId), ['s1'])
+  // No note was asked of the model: the part DS Bot put together says why it exists.
+  assert.equal(run.bot.segments[0].fallback, 'manual')
+  assert.equal(run.bot.segments[0].note, undefined)
+  assert.equal(run.followed.length, 1)
+  const text = textOf(run.followed[0])
+  assert.match(text, /\[Handoff · part 2\]/)
+  assert.match(text, /the user started a new conversation/)
+  assert.match(text, /Port the parser/)
+  assert.equal(run.rt.chatOwners.get('s2'), 'b1')
+})
+
+test('a blank new session moves the same way and carries nothing', async () => {
+  const run = makeHarness()
+  assert.equal(await run.rt.newPart('s1', { blank: true }), true)
+  await run.until(() => run.bot.sessionId === 's2' && !run.rt.isSwitchingPart('s1'))
+  assert.deepEqual(run.bot.segments.map(segment => segment.sessionId), ['s1'])
+  assert.deepEqual(run.followed, [])
+  // Nothing is marked for delivery again after a restart: there is nothing to deliver.
+  assert.equal(run.rt.state.switching.s1, undefined)
+})
+
+test('a new session is refused while the Bot works, and the part stays', async () => {
+  for (const [what, busy] of [
+    ['a turn runs', run => { run.agent.status = 'running' }],
+    ['a subagent works', run => { run.rt.hasSubagents = () => true }],
+    ['an approval waits', run => { run.rt.waitsForApproval = () => true }],
+    ['a background job runs', run => { run.rt.runningJobs = () => [{ id: 'j1', status: 'running' }] }],
+    ['the job list cannot be read', run => { run.rt.runningJobs = () => undefined }],
+  ]) {
+    const run = makeHarness()
+    busy(run)
+    await assert.rejects(run.rt.newPart('s1'), refusal(/working/), what)
+    await assert.rejects(run.rt.newPart('s1', { blank: true }), refusal(/working/), what)
+    assert.equal(run.bot.sessionId, 's1', what)
+    assert.deepEqual(run.created, [], what)
+  }
+  // A second request while the first move is under way changes nothing.
+  const run = makeHarness()
+  let release
+  run.agent.runMaintenance = job => new Promise(resolve => { release = () => resolve(job(AbortSignal.timeout(10_000))) })
+  const first = run.rt.newPart('s1')
+  await new Promise(resolve => setImmediate(resolve))
+  await assert.rejects(run.rt.newPart('s1'), refusal(/already moving/))
+  release()
+  assert.equal(await first, true)
+  await run.until(() => run.bot.sessionId === 's2')
+})
+
+test('a blank part starts only in a Bot\'s own conversation; a group member moves with a handoff', async () => {
+  const run = makeHarness()
+  const room = { id: 'r1', name: 'Room', members: ['b1'], sessions: { b1: 'g1' }, segments: {} }
+  run.rt.groupOwners.set('g1', { botId: 'b1', roomId: 'r1' })
+  run.rt.roomOf = () => room
+  run.rt.sessionOfRoom = () => 'room-own'
+  run.rt.selectRoomSession = async () => {}
+  run.rt.settleRoomReports = async () => {}
+  const member = { ...run.agent, id: 'g1', session: { ...run.agent.session, id: 'g1' } }
+  run.rt.resolveAgent = async id => (id === 's2' ? run.fresh : member)
+  await assert.rejects(run.rt.newPart('g1', { blank: true }), /blank part starts only in a Bot's own conversation/)
+  assert.equal(await run.rt.newPart('g1'), true)
+  await run.until(() => room.sessions.b1 === 's2' && !run.rt.isSwitchingPart('g1'))
+  assert.deepEqual(room.segments.b1.map(segment => segment.sessionId), ['g1'])
+  assert.match(textOf(run.followed[0]), /your conversation in the group chat "Room"/)
+  assert.equal(run.bot.sessionId, 's1', "the Bot's own chat stays")
+})
+
+test('condense now asks for the checkpoint in place, and is refused while the Bot works', async () => {
+  const condensed = []
+  const compaction = {
+    async compactNow(agent) { condensed.push(agent.id); return { ok: true } },
+    async compactIfNeeded() { return null },
+    async summarize() { return { summary: [{ type: 'text', text: 'ok' }] } },
+  }
+  // DS Bot wraps a Session's compaction engine when its Agent arrives.
+  const adopted = services => {
+    const run = makeHarness({ services })
+    for (const listener of run.ctx.listeners.get('agent/created') ?? []) listener({ agent: run.agent })
+    return run
+  }
+  const run = adopted({ compaction })
+  assert.equal(await run.rt.compactNow('s1'), true)
+  assert.deepEqual(condensed, ['s1'])
+  assert.equal(run.bot.sessionId, 's1')
+  run.agent.status = 'running'
+  await assert.rejects(run.rt.compactNow('s1'), refusal(/working/))
+  // A Bot that offers no condensing cannot be condensed by hand either.
+  await assert.rejects(adopted({}).rt.compactNow('s1'), /cannot be condensed here/)
+})

@@ -241,6 +241,29 @@ export function StopMemberWork({ entry, bot, room, actions }) {
   return h('button', { type: 'button', className: 'bt-member-stop', disabled: stopping, 'aria-label': `${t('Stop')} · ${bot.name}`, onClick: stop }, t('Stop'))
 }
 
+// A member's conversation in this group starts a fresh part with a handoff from here, as
+// "New session" does in a Bot's own chat, since the user cannot reach that Session
+// otherwise. Only a member that is idle here shows it: a working one keeps its conversation.
+export function NewMemberPart({ entry, bot, room, roster, actions }) {
+  const [starting, setStarting] = useState(false)
+  const [started, setStarted] = useState(false)
+  const timer = useRef(null)
+  useLayoutEffect(() => () => clearTimeout(timer.current), [])
+  if (roster?.readOnly || typeof actions.startNewPart !== 'function' || (entry !== undefined && entry.state !== 'idle')) return null
+  const start = () => {
+    setStarting(true)
+    void Promise.resolve(actions.startNewPart(bot.id, { roomId: room.id }))
+      .then(() => {
+        setStarted(true)
+        timer.current = setTimeout(() => setStarted(false), 2200)
+      })
+      .catch(error => actions.reportError?.(error, 'new-part'))
+      .finally(() => setStarting(false))
+  }
+  const label = t('Start a new session for {name} in this group', { name: bot.name })
+  return h('button', { type: 'button', className: 'bt-member-stop', disabled: starting, 'aria-label': label, title: label, onClick: start }, started ? t('Started') : t('New session'))
+}
+
 // The group's work stops all at once from its details: DSH's own stop reaches only the
 // round, and a member the round moved on from keeps working.
 export function StopRoomWork({ room, entries, actions }) {

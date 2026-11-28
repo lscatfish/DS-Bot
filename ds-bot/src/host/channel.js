@@ -666,12 +666,32 @@ export function install(rt) {
           await rt.resumeBot(bot)
           return ok(true)
         }
-        // Recovery escape hatch when continuous context overflow prevents auto-switching.
+        // Without `manual`: the recovery escape hatch when continuous context overflow
+        // prevents auto-switching. With `manual`: the user's own "New session", a move to
+        // a fresh part while the Bot is idle, with the handoff package unless `blank`.
+        // `roomId` names a member's conversation in that group.
         case 'new-part': {
           await rt.load()
           const botId = String(body.botId ?? '')
-          const sessionId = typeof body.sessionId === 'string' && body.sessionId.trim() !== '' ? body.sessionId.trim() : undefined
-          return ok(await rt.recoverOverflowPart(botId, sessionId))
+          if (body.manual !== true) {
+            const sessionId = typeof body.sessionId === 'string' && body.sessionId.trim() !== '' ? body.sessionId.trim() : undefined
+            return ok(await rt.recoverOverflowPart(botId, sessionId))
+          }
+          if (body.roomId === undefined) {
+            return ok(await rt.newPart(typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : rt.chatOf(botId), { blank: body.blank === true }))
+          }
+          const room = rt.roomOf(String(body.roomId))
+          if (room === undefined) return fail('Unknown group chat', 'bot/not-found')
+          if (!room.members.includes(botId)) return fail('Not a member of that group', 'bot/invalid')
+          const member = room.sessions?.[botId]
+          if (typeof member !== 'string' || member === '') return fail('This Bot has no session in this group yet', 'bot/invalid')
+          return ok(await rt.newPart(member))
+        }
+        // "Condense now": a checkpoint in the Bot's current part.
+        case 'compact-now': {
+          await rt.load()
+          const botId = String(body.botId ?? '')
+          return ok(await rt.compactNow(typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : rt.chatOf(botId)))
         }
         // Recovery when a Bot's foreground Session is gone from the Session library (#1929).
         case 'recover-session': {

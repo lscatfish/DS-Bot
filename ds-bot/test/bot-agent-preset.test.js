@@ -440,7 +440,6 @@ test('a running turn does not open a parallel session; the current part already 
   await host.call('state')
   const writer = (await host.call('create-bot', { name: 'Writer', agentPreset: 'research' })).value
   const running = writer.id
-  assert.equal(host.rt.newPart, undefined)
   host.agentOf(running).status = 'running'
   const made = host.created.length
   await host.rt.applyBotPreset(host.rt.botOf(writer.id))
@@ -549,7 +548,6 @@ test('a Bot without a pick keeps the standard default and the team file gains no
 
   // A Bot saved before the feature (no field) does not archive on idle: there is no
   // pick to follow. A later createSession path still uses the standard default.
-  assert.equal(host.rt.newPart, undefined)
   const made = host.created.length
   await host.rt.applyBotPreset(host.rt.botOf('chief'))
   await settle()

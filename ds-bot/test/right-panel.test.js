@@ -330,13 +330,18 @@ test('the Bot label and instructions are keyed by Bot id and stay read-only when
   assert.equal(about.props.onSave, undefined)
 })
 
-test('no Bot shows a Sessions list or New session control, including local-agent Bots', () => {
-  const plain = drawer('a', {}, { ...roster, byId: { a: { id: 'a', name: 'Chief', sessionId: 'a', parts: ['a-old'] } } })
+test('every Bot shows its context controls and no Sessions list, local-agent Bots too', () => {
+  const actions = { startNewPart: () => {}, condenseNow: () => {} }
+  const labels = ['New session', 'Blank session', 'Condense now']
+  const shown = tree => buttonsOf(tree).map(textOf).filter(label => labels.includes(label))
+  const plain = drawer('a', actions, { ...roster, byId: { a: { id: 'a', name: 'Chief', sessionId: 'a', parts: ['a-old'] } } })
   assert.doesNotMatch(textOf(plain), /Sessions/)
-  assert.equal(buttonsOf(plain).find(button => textOf(button).includes('New session')), undefined)
-  const engine = drawer('a', {}, { ...roster, byId: { a: { id: 'a', name: 'Writer', sessionId: 'a', engine: 'claude-code', parts: ['a-old'] } } })
+  assert.deepEqual(shown(plain), labels)
+  const engine = drawer('a', actions, { ...roster, byId: { a: { id: 'a', name: 'Writer', sessionId: 'a', engine: 'claude-code', parts: ['a-old'] } } })
   assert.doesNotMatch(textOf(engine), /Sessions/)
-  assert.equal(buttonsOf(engine).find(button => textOf(button).includes('New session')), undefined)
+  assert.deepEqual(shown(engine), labels)
+  // A host without the actions shows no control.
+  assert.deepEqual(shown(drawer('a', {})), [])
 })
 
 // A second instance of the drawer bundle whose React runs effects at once and keeps

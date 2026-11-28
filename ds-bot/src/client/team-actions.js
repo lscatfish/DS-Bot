@@ -313,6 +313,16 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     resume: botId => after(call('resume', { botId })),
     // Escape hatch when continuous context overflow prevents auto-switching.
     newPart: (botId, sessionId) => after(call('new-part', { botId, ...(sessionId ? { sessionId } : {}) })),
+    // The user's own "New session": a fresh part while the Bot is idle, with the handoff
+    // package unless `blank`. `roomId` names a member's conversation in that group.
+    startNewPart: (botId, { sessionId, roomId, blank } = {}) => after(call('new-part', {
+      botId, manual: true,
+      ...(sessionId ? { sessionId } : {}),
+      ...(roomId ? { roomId } : {}),
+      ...(blank ? { blank: true } : {}),
+    })),
+    // "Condense now": a checkpoint in the Bot's current part.
+    condenseNow: (botId, sessionId) => after(call('compact-now', { botId, ...(sessionId ? { sessionId } : {}) })),
     folders: () => call('folders'),
     folderPick: () => call('folder-pick'),
     folderList: path => call('folder-list', { path: path ?? '' }),

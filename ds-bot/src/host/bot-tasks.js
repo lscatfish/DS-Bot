@@ -1248,20 +1248,47 @@ export function install(rt) {
     }
   }
 
+  // Opens an ended task again so that a message goes on in its own Session, with all it
+  // read and did; it reports again when it finishes. A task whose Sessions are being
+  // retired, or whose last report is still on its way, stays closed.
+  async function resumeTask(bot, task) {
+    const ids = taskSessionIds(task)
+    if (retiredTasks().some(entry => entry.botId === bot.id && ids.some(id => entry.sessionIds.includes(id)))) {
+      throw Object.assign(new Error(`Task "${task.title}" was retired and cannot be continued.`), { code: 'bot/invalid' })
+    }
+    if (reportPending(task.id)) {
+      throw Object.assign(new Error(`Task "${task.title}" is still reporting its last result; try again in a moment.`), { code: 'bot/invalid' })
+    }
+    await rt.resolveAgent(task.sessionId)
+    task.status = 'running'
+    task.updatedAt = Date.now()
+    delete task.endedAt
+    delete task.error
+    // As a task that runs again, its Session answers as the Bot's own: the same owners a
+    // task saved as running gets when the team loads (store.js).
+    rt.pastOwners.delete(task.sessionId)
+    rt.chatOwners.set(task.sessionId, bot.id)
+    rt.taskOwners.set(task.sessionId, { botId: bot.id, taskId: task.id, ...(task.roomId !== undefined ? { roomId: task.roomId } : {}) })
+    await rt.save()
+    emitTaskEvent('task.started', bot, task)
+  }
+
   // Stable-ID direct delivery for task_send and v0.4.0 event-driven subscriptions.
   async function deliverToTask(taskId, { text, role = 'task-followup', note, steer = true } = {}) {
     const found = findTaskGlobal(taskId)
     if (found === undefined) throw Object.assign(new Error(`Unknown task ${taskId}`), { code: 'bot/not-found' })
     const { bot, task } = found
-    if (!isActiveTask(task) || settling.has(task.id)) {
+    if (settling.has(task.id)) {
       throw Object.assign(new Error(`Task "${task.title}" is ${task.status} and cannot receive messages.`), { code: 'bot/invalid' })
     }
+    // A task that ended continues here, in the Session and the context it already has.
+    if (!isActiveTask(task)) await resumeTask(bot, task)
     delivering.add(task.id)
     try {
       task.status = 'running'
       task.updatedAt = Date.now()
       await rt.save()
-      if (!isActiveTask(task) || settling.has(task.id)) {
+      if (settling.has(task.id)) {
         throw Object.assign(new Error(`Task "${task.title}" is ${task.status} and cannot receive messages.`), { code: 'bot/invalid' })
       }
       await rt.deliver({
@@ -3655,7 +3682,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'task_send',
-    description: 'Send a follow-up instruction to one of your active background tasks in this chat.',
+    description: 'Send a follow-up instruction to one of your background tasks in this chat. A task that ended continues from where it stopped, in its own context, and reports again when it finishes.',
     parameters: {
       task: { type: 'string', required: true, description: 'Task id or title from task_list' },
       text: { type: 'string', required: true, description: 'Follow-up message for the task' },
@@ -3668,7 +3695,7 @@ export function install(rt) {
       const scope = callerScopeOf(exec)
       const task = scope === undefined ? undefined : findTask(scope.bot, ref, scope.roomId)
       if (task === undefined) return 'No such task of yours. See task_list.'
-      if (!isActiveTask(task)) return `Task "${task.title}" (${task.id}) is ${task.status}. Start a new task if more work is needed.`
+      if (settling.has(task.id)) return `Task "${task.title}" (${task.id}) is ${task.status} and cannot receive messages.`
       await deliverToTask(task.id, { text, steer: true })
       return `Sent follow-up to task "${task.title}" (${task.id}).`
     },

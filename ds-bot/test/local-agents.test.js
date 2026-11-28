@@ -1430,7 +1430,6 @@ test('a run-mode change on a local agent carries the deterministic handoff', asy
     llmRequests: new Map(),
   }
   partsInstall(rt)
-  assert.equal(rt.newPart, undefined)
   assert.equal(rt.switchPart, undefined)
   await rt.followEngine('b1')
   // The switch runs as a job; the Bot lands on s2 with s1 kept as an earlier part.
