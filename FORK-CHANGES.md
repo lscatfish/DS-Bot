@@ -1,0 +1,106 @@
+# 本 fork 的改动说明
+
+本仓库是 [Fei-Craft/DS-Bot](https://github.com/Fei-Craft/DS-Bot) 的 fork，在这里独立维护。本文档说明我们相对上游改了什么、为什么改、涉及哪些文件，以及合并上游更新时该注意什么。
+
+- 上游远端：`upstream`（Fei-Craft/DS-Bot）
+- 我们自己的远端：`origin`（lscatfish/DS-Bot）
+- 改动所在分支：`feat/manual-context-and-task-resume`，基于上游 `main` 的 v0.4.2（`4a31316b`）
+- 对应的 DSH 版本：0.2.2-rc.5
+
+与上游设计文档的出入：上游在 `docs/vision.md` 第 1 条和 `docs/plans/2026-10-09-context-and-memory.md` 里写明“不提供手动新会话入口”，并在 v0.3.10 删除了相关界面和接口（上游 PR #2039、#2042；同类请求 Issue #2040 被以 won't do 关闭）。本 fork 有意恢复并扩展了这部分，上游文档保持原样，没有改。
+
+## 功能一：换段和压缩由用户决定
+
+背景：一个 Bot 的聊天由多个“段”组成，每段是一个 DSH Session。上游只在上下文超过检查线（默认窗口的 80%）后才由系统判断压缩还是换段，用户没有手动入口。
+
+现在的行为，入口在每个 Bot 的详情面板「上下文」一栏：
+
+| 操作 | Bot 空闲时 | Bot 忙时 |
+|---|---|---|
+| 新会话（New session） | 立刻换到新的一段，开头是交接页（最近的消息、工具记录），不调模型 | 不执行，给两个选择：「转到后台并换新段」或「等它做完」 |
+| 空白会话（Blank session） | 立刻换到新的一段，什么都不带 | 同上 |
+| 立即压缩（Condense now） | 现在在当前段写检查点，留在当前段，调一次模型 | 按钮禁用 |
+
+规则：
+
+- “忙”指有回合在跑、有子代理、有等你批的操作、有后台命令。这是 v0.3.9 的规则。
+- 「转到后台并换新段」是现有的“将当前工作转到后台”再加一次换段：正在跑的活变成后台任务，之后照常向主聊天汇报，不会丢；新的一段是干净的。
+- 旧段归档，往上翻仍然看得到。
+- 群详情的成员行上有「新会话」按钮：该成员在这个群里空闲时，把它在这个群的会话换到新的一段（带交接）。群里不提供空白换段。
+- 没有恢复：会话列表、切回旧段、Bot 忙时开并行会话、“交给管家判断”。
+
+为什么这样做：这是 v0.3.9 已有的行为（空闲时带交接换段，不调模型），空白换段是 v0.3.9 之后在上游 dev 上加的；“立即压缩”是新增的。
+
+## 功能二：后台任务结束后可以续跑
+
+背景：上游的后台任务是一次性的，结束（完成、停止、失败、被重启打断）之后就不能再发消息。任务被误停或断网打断后，它积累的上下文就够不着了。
+
+现在的行为：
+
+- 在任务阅读器里，已结束的任务也有输入框，发消息后任务在原来的会话里、带着原来的上下文接着跑，跑完再向主聊天汇报一次。
+- Bot 自己的 `task_send` 工具同样可以给已结束的任务发“继续”。
+- 两种情况不续：上一次的报告还没被主聊天读到；任务的会话已经在清理（被淘汰）。
+
+## 改了哪些文件
+
+### 宿主侧（`ds-bot/src/host/`）
+
+| 文件 | 改动 |
+|---|---|
+| `parts.js` | `startSwitch` 增加 `manual`、`blank` 两个选项；`moveOn` 里：`manual` 跳过让模型写交接笔记，`blank` 不生成交接页、不标记 `handoffPending`；`handoffPackage` 增加 `manual` 的原因文案；新增 `newPart(sessionId, { blank })` 和 `compactNow(sessionId)`，并挂到 `rt` 上 |
+| `channel.js` | `new-part` 端点增加 `manual: true` 模式（支持 `blank`、`roomId`）；不带 `manual` 时仍是原来的溢出恢复；新增 `compact-now` 端点 |
+| `bot-tasks.js` | 新增 `resumeTask(bot, task)`；`deliverToTask` 遇到已结束的任务先调用它再投递；`task_send` 工具不再拒绝已结束的任务 |
+| `../shared/remote-endpoints.js` | `compact-now` 加入 `TEAM_ENDPOINTS`（每个端点都必须归类，否则 `test/phone.test.js` 失败） |
+
+### 客户端（`ds-bot/src/client/`）
+
+| 文件 | 改动 |
+|---|---|
+| `team-actions.js` | 新增 `startNewPart`、`condenseNow` |
+| `details-drawer.js` | 新增 `ContextRow`（「上下文」栏和三个按钮，忙时的两个选择）；`MemberRow` 里渲染 `NewMemberPart` |
+| `member-status.js` | 新增 `NewMemberPart`（群成员行上的「新会话」） |
+| `bot-tasks.js` | `TaskReaderView` 增加输入框；`TASKS_CSS` 增加 `.bt-tread-reply` |
+| `i18n.js`、`locales/ja.js`、`ko.js`、`es.js`、`fr.js`、`de.js` | 各加 16 个词条（见下） |
+| `client.js` | 重新生成的产物，不要手改 |
+
+新增的词条（每个语言文件都要有，`test/i18n.test.js` 会检查）：
+`Context`、`Blank session`、`Condense now`、`A new part with a handoff note and the latest messages`、`A new part that starts empty`、`Write a checkpoint and stay in this part`、`The Bot is working; wait for it to finish or stop it first`、`The new session did not start; the Bot stays in its current one`、`This conversation cannot be condensed here`、`This Bot has no session in this group yet`、`Start a new session for {name} in this group`、`Started`、`{name} is working`、`Move to background and start anew`、`Wait`、`Continue this task…`。繁体中文由 `zh` 自动转换。
+
+### 测试（`ds-bot/test/`）
+
+| 文件 | 改动 |
+|---|---|
+| `manual-parts.test.js` | 新增：换段、空白换段、忙时拒绝、群成员、立即压缩 |
+| `bot-tasks.test.js` | 新增“续跑已结束的任务”的用例 |
+| `parallel-parts.test.js` | 改写两条：旧端点仍不存在；`new-part`、`compact-now` 把什么交给宿主 |
+| `right-panel.test.js` | 改写一条：每个 Bot 都显示「上下文」栏，没有 Sessions 列表 |
+| `bot-agent-preset.test.js`、`local-agents.test.js` | 删掉“`rt.newPart` 必须不存在”的过时断言 |
+
+## 合并上游更新时注意
+
+先 `git fetch upstream`，再把上游的 `main`（或 `dev`）合并进我们的分支。下面几处最容易冲突。
+
+1. **`ds-bot/src/host/parts.js` 的 `moveOn`**：上游常改换段和交接的流程。合并后确认这三处还在：
+   - 写交接笔记的条件里有 `!job.manual`；
+   - `readLines` 对 `job.blank` 返回空；
+   - 交付交接页的那段包在 `if (!job.blank)` 里，设置 `handoffPending` 的那段有 `!job.blank &&`。
+
+   如果上游新增了“换段时一定要做的事”，想一下空白换段要不要做。
+2. **`ds-bot/client.js`**：这是生成物。冲突时取上游的版本，然后在 `ds-bot/` 运行 `npm run build` 重新生成。仓库的 `scripts/merge-dev.sh` 就是这么做的。
+3. **六个语言文件**：上游也会加词条。冲突时两边都保留；`test/i18n.test.js` 会指出缺哪个。
+4. **`details-drawer.js`、`bot-tasks.js`、`member-status.js`**：上游界面改动频繁。我们的新增都是独立的组件或独立的一段，冲突时把两边都留下。
+5. **上游可能再次删掉相关代码或测试**。合并后跑一遍 `npm test`，看 `manual-parts.test.js` 和 `bot-tasks.test.js` 里新增的用例是否还通过。
+
+验证命令（在 `ds-bot/` 下运行）：
+
+```sh
+npm run build && node scripts/build-client.mjs --check
+npm run test:windows   # Windows；其他系统用 npm test
+npm run lint
+```
+
+## 安装和更新
+
+- 从 GitHub 安装：`github:lscatfish/DS-Bot#<标签或分支>&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填，或用 `dsh plugin --profile <profile> add <同样的地址>`。
+- 开发时用本地目录链接（`link:<路径>/ds-bot`），改完重启 DSH 生效；这种方式永远不会提示更新。
+- 应用内的更新提示只认安装来源：从我们自己的仓库装的，查的是我们仓库的 Release，上游发新版不会覆盖。要同步上游的新功能，走上面“合并上游更新”的路子，再发一个新的 Release。
