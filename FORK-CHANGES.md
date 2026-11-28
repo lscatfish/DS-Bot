@@ -4,8 +4,16 @@
 
 - 上游远端：`upstream`（Fei-Craft/DS-Bot）
 - 我们自己的远端：`origin`（lscatfish/DS-Bot）
-- 改动已经合进本仓库的 `main`，首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）
-- 对应的 DSH 版本：0.2.2-rc.5
+
+分支的分工：
+
+| 分支 | 内容 | 规矩 |
+|---|---|---|
+| `main` | 和上游的 `main` 完全相同 | 只用来跟上上游，不在这里提交 |
+| `fork` | 上游的 `main` 加上我们的改动（也是 GitHub 上的默认分支） | 所有改动都在这里；功能分支从它分出来，做完合回来 |
+| `feat/*`、`fix/*` | 从 `fork` 分出来的单个功能 | 合回 `fork` 后删除 |
+
+首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）。对应的 DSH 版本：0.2.2-rc.5。
 
 与上游设计文档的出入：上游在 `docs/vision.md` 第 1 条和 `docs/plans/2026-10-09-context-and-memory.md` 里写明“不提供手动新会话入口”，并在 v0.3.10 删除了相关界面和接口（上游 PR #2039、#2042；同类请求 Issue #2040 被以 won't do 关闭）。本 fork 有意恢复并扩展了这部分，上游文档保持原样，没有改。
 
@@ -78,7 +86,13 @@
 
 ## 合并上游更新时注意
 
-先 `git fetch upstream`，再把上游的 `main`（或 `dev`）合并进我们的分支。下面几处最容易冲突。
+同步上游三步：
+
+1. `git fetch upstream`，把 `main` 快进到 `upstream/main`（两个应该永远没有分叉，所以总是快进）。
+2. 切到 `fork`，`git merge main`。
+3. 解冲突，跑下面的验证命令，按“安装和更新”里的约定改版本号，发一个新的 Release。
+
+上游的开发分支是 `dev`，发版时才合进 `main`。只跟 `main`：那上面都是发过版的代码，和 Release 标签对得上。下面几处最容易冲突。
 
 1. **`ds-bot/src/host/parts.js` 的 `moveOn`**：上游常改换段和交接的流程。合并后确认这三处还在：
    - 写交接笔记的条件里有 `!job.manual`；
@@ -86,7 +100,7 @@
    - 交付交接页的那段包在 `if (!job.blank)` 里，设置 `handoffPending` 的那段有 `!job.blank &&`。
 
    如果上游新增了“换段时一定要做的事”，想一下空白换段要不要做。
-2. **`ds-bot/client.js`**：这是生成物。冲突时取上游的版本，然后在 `ds-bot/` 运行 `npm run build` 重新生成。仓库的 `scripts/merge-dev.sh` 就是这么做的。
+2. **`ds-bot/client.js`**：这是生成物。冲突时取上游的版本，然后在 `ds-bot/` 运行 `npm run build` 重新生成。
 3. **六个语言文件**：上游也会加词条。冲突时两边都保留；`test/i18n.test.js` 会指出缺哪个。
 4. **`details-drawer.js`、`bot-tasks.js`、`member-status.js`**：上游界面改动频繁。我们的新增都是独立的组件或独立的一段，冲突时把两边都留下。
 5. **上游可能再次删掉相关代码或测试**。合并后跑一遍 `npm test`，看 `manual-parts.test.js` 和 `bot-tasks.test.js` 里新增的用例是否还通过。
