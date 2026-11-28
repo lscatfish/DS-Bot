@@ -4,18 +4,24 @@ import { install as partsInstall } from '../src/host/parts.js'
 import { fakeContext } from './fake-ctx.js'
 
 // "New session" and "Condense now" are the user's own hand on a Bot's context. An idle
-// Bot's chat moves to a fresh part that opens with the handoff package, written without
-// the model; blank, it opens with nothing. A Bot that works starts no new part.
+// Bot's chat moves to a fresh part that opens with a handoff note the model wrote and
+// the handoff package; without a usable note, with the package alone. Blank, it opens
+// with nothing. A Bot that works starts no new part.
 
 const user = (id, text, source = { kind: 'user' }) => ({ id, role: 'user', content: [{ type: 'text', text }], source })
 const textOf = message => (message?.content ?? []).map(block => block.text ?? '').join('')
 const refusal = pattern => error => error?.code === 'bot/busy' && pattern.test(error.message)
+const NOTE_SECTIONS = ['Goals', 'Constraints and preferences', 'Progress', 'Decisions', 'Facts to keep', 'Open threads', 'Next step', 'Where to look']
+const validNote = NOTE_SECTIONS.map(name => `## ${name}\n- note`).join('\n\n')
+const lastText = call => (call.messages.at(-1)?.content ?? []).map(block => block.text ?? '').join('')
 
-// Kai's chat is part `s1`, on a model route; a move makes `s2`.
-function makeHarness({ messages = [user('u1', 'Port the parser')], services = {} } = {}) {
+// Kai's chat is part `s1`, on a model route; a move makes `s2`. The model answers a note
+// request with `note`: a complete note unless the test says otherwise.
+function makeHarness({ messages = [user('u1', 'Port the parser')], services = {}, note } = {}) {
   const warnings = []
   const followed = []
   const created = []
+  const noteCalls = []
   const ctx = fakeContext({ services })
   ctx.logger = { warn: (...args) => warnings.push(args.join(' ')), info() {} }
   ctx.sessions = { flush: async () => {} }
@@ -91,29 +97,50 @@ function makeHarness({ messages = [user('u1', 'Port the parser')], services = {}
     tagUsage: list => list,
     defaultModel: async () => undefined,
     runningJobs: () => [],
+    assembleLlm: async (call) => {
+      noteCalls.push(call)
+      return note === undefined
+        ? { finish: { kind: 'stop' }, blocks: () => [{ type: 'text', text: validNote }], usage: {} }
+        : note(call)
+    },
   }
   partsInstall(rt)
   const until = async (check) => {
     for (let i = 0; i < 200 && !check(); i += 1) await new Promise(resolve => setTimeout(resolve, 10))
     assert.ok(check(), 'the move did not finish')
   }
-  return { ctx, rt, bot, agent, fresh, followed, created, warnings, until }
+  return { ctx, rt, bot, agent, fresh, followed, created, warnings, noteCalls, until }
 }
 
-test('a new session moves an idle Bot to a fresh part with the handoff package, and no note is written', async () => {
+test('a new session moves an idle Bot to a fresh part with a handoff note the model wrote', async () => {
   const run = makeHarness()
   assert.equal(await run.rt.newPart('s1'), true)
   await run.until(() => run.bot.sessionId === 's2' && !run.rt.isSwitchingPart('s1'))
   assert.deepEqual(run.bot.segments.map(segment => segment.sessionId), ['s1'])
-  // No note was asked of the model: the part DS Bot put together says why it exists.
-  assert.equal(run.bot.segments[0].fallback, 'manual')
-  assert.equal(run.bot.segments[0].note, undefined)
+  // The model is asked for the note on the conversation's own route, told why the part moves on.
+  assert.equal(run.noteCalls.length, 1)
+  assert.equal(run.noteCalls[0].model, 'deepseek-chat')
+  assert.match(lastText(run.noteCalls[0]), /The user started a new conversation, so it moves on to a fresh conversation now/)
+  assert.equal(run.bot.segments[0].fallback, undefined)
+  assert.match(run.bot.segments[0].note, /^## Goals\n- note/)
   assert.equal(run.followed.length, 1)
   const text = textOf(run.followed[0])
   assert.match(text, /\[Handoff · part 2\]/)
-  assert.match(text, /the user started a new conversation/)
+  assert.match(text, /because the user started a new conversation/)
+  assert.match(text, /## Handoff note\n## Goals\n- note/)
   assert.match(text, /Port the parser/)
   assert.equal(run.rt.chatOwners.get('s2'), 'b1')
+})
+
+test('without a usable note, the new session still starts, with the handoff package alone', async () => {
+  const run = makeHarness({ note: () => { throw new Error('the model route is down') } })
+  assert.equal(await run.rt.newPart('s1'), true)
+  await run.until(() => run.bot.sessionId === 's2' && !run.rt.isSwitchingPart('s1'))
+  assert.equal(run.bot.segments[0].fallback, 'manual')
+  assert.match(textOf(run.followed[0]), /DS Bot put this note together without the model, because a fresh conversation was started/)
+  assert.match(textOf(run.followed[0]), /Port the parser/)
+  // `rt.warn` gets the format string and the values; the logger fills them in.
+  assert.ok(run.warnings.some(line => /new session of %s was not written; it starts with the messages only: %s Kai Error: the model route is down/.test(line)), run.warnings.join('\n'))
 })
 
 test('a blank new session moves the same way and carries nothing', async () => {
@@ -122,6 +149,8 @@ test('a blank new session moves the same way and carries nothing', async () => {
   await run.until(() => run.bot.sessionId === 's2' && !run.rt.isSwitchingPart('s1'))
   assert.deepEqual(run.bot.segments.map(segment => segment.sessionId), ['s1'])
   assert.deepEqual(run.followed, [])
+  // Nothing opens the fresh part, so no note is asked for.
+  assert.deepEqual(run.noteCalls, [])
   // Nothing is marked for delivery again after a restart: there is nothing to deliver.
   assert.equal(run.rt.state.switching.s1, undefined)
 })

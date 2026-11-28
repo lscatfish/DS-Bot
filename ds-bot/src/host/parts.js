@@ -827,6 +827,9 @@ export function install(rt) {
   ].join('\n')
   const HANDOFF_PROMPT = handoffPrompt('Your conversation is long')
   const FOLDER_PROMPT = handoffPrompt('Your working folder changed')
+  const MANUAL_PROMPT = handoffPrompt('The user started a new conversation')
+  // The note's request names why the part moves on.
+  const notePrompt = ({ folder = false, manual = false }) => (folder ? FOLDER_PROMPT : manual ? MANUAL_PROMPT : HANDOFF_PROMPT)
   const NOTE_RETRY_SHORTER = 'Your last note was cut off at the output limit, so it was not used. Write the whole note again, shorter: at most about 800 words, with minimal internal thinking/reasoning and terse bullets only. Keep every heading; drop detail before you drop facts.'
   const CHECKPOINT_RETRY_SHORTER = 'Your last checkpoint summary was cut off at the output limit. Write it again, much shorter (at most about 500 words): keep thinking minimal, skip prose, use terse bullets only, and keep exact identifiers, decisions, and remaining work.'
   const CHECKPOINT_PARTIAL_MIN = 200
@@ -1191,10 +1194,10 @@ export function install(rt) {
 
   // A part on a local agent CLI: the CLI writes the note in its own session, which
   // holds the whole working context, as one more prompt the conversation never sees.
-  async function writeLocalNote(agent, signal, { folder = false } = {}) {
+  async function writeLocalNote(agent, signal, { folder = false, manual = false } = {}) {
     const route = agent.session.requestHeader()?.config ?? {}
     let reachedCli = false
-    const written = await noteAttempts(agent.session, route, folder ? FOLDER_PROMPT : HANDOFF_PROMPT,
+    const written = await noteAttempts(agent.session, route, notePrompt({ folder, manual }),
       async (prompt) => {
         const text = String(await rt.localAgentNote(agent.id, prompt, signal) ?? '').trim()
         reachedCli = true
@@ -1216,13 +1219,13 @@ export function install(rt) {
   // A note is written on the Session's own route — the provider the user chose for this
   // conversation. No other route is tried, so the conversation never leaves that
   // provider. Anything unusable is dropped, never used as a note.
-  async function writeNote(agent, signal, { folder = false } = {}) {
+  async function writeNote(agent, signal, { folder = false, manual = false } = {}) {
     const session = agent.session
     const header = session.requestHeader()
     const route = header?.config
     if (!route?.provider || !route?.model) throw new Error('the Session has not called a model yet')
     const messages = session.deriveMessages()
-    const base = folder ? FOLDER_PROMPT : HANDOFF_PROMPT
+    const base = notePrompt({ folder, manual })
     const written = await noteThrough(session, header, messages, route, base, signal)
     if (written.note !== undefined) return { note: written.note, attempts: written.attempts }
     throw new Error(`no usable note in ${NOTE_ATTEMPTS} attempts on ${route.provider}/${route.model}; the last one: ${written.problem}`)
@@ -3157,10 +3160,12 @@ export function install(rt) {
     let failure
     const local = localPart(session)
     // The group's own Session only relays; it has no route a note could be written with.
-    if (!job.manual && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined) {
+    // The user's own "New session" gets its note the same way as a long part that moves
+    // on; a blank part carries nothing, so it asks for no note.
+    if (!job.blank && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined) {
       try {
         const noteSignal = AbortSignal.any([signal, AbortSignal.timeout(NOTE_TIMEOUT_MS)])
-        written = local ? await writeLocalNote(agent, noteSignal, { folder: job.folder }) : await writeNote(agent, noteSignal, { folder: job.folder })
+        written = local ? await writeLocalNote(agent, noteSignal, { folder: job.folder, manual: job.manual }) : await writeNote(agent, noteSignal, { folder: job.folder, manual: job.manual })
       } catch (error) {
         if (signal.aborted) throw error
         failure = error
@@ -3171,6 +3176,7 @@ export function install(rt) {
     // ever reached the CLI (busy/pending call/process exit/resume failed) also stays
     // with the same backoff instead of tearing down an active or suspended turn; only
     // a prompt that actually reached the CLI moves on with the deterministic package.
+    // A new session the user asked for moves on whatever the note did.
     const stayOnNoteFailure = !job.hard && !job.engine && !job.runtimeLost && (!local || failure?.reachedCli === false)
     if (written === undefined && stayOnNoteFailure) {
       const count = (noteFailures.get(agent.id)?.count ?? 0) + 1
@@ -3180,7 +3186,11 @@ export function install(rt) {
       rt.warn('ds-bot: handoff note for %s failed (%d in a row); part %d goes on, next try in %ds: %s', name, count, number, wait / 1000, failure)
       return
     }
-    if (failure !== undefined) rt.warn('ds-bot: handoff note for %s failed past the hard line; moving on with the earlier note: %s', name, failure)
+    if (failure !== undefined) {
+      rt.warn(job.manual
+        ? 'ds-bot: handoff note for the new session of %s was not written; it starts with the messages only: %s'
+        : 'ds-bot: handoff note for %s failed past the hard line; moving on with the earlier note: %s', name, failure)
+    }
     const fallback = written !== undefined ? undefined
       : job.engine ? 'engine'
       : job.runtimeLost === true ? 'runtime-lost'
@@ -4869,11 +4879,12 @@ export function install(rt) {
     if (id !== undefined && !rt.isBotSession?.(id) && rt.roomOf?.(id) === undefined) forgetSessionParts(id)
   })
 
-  // "New session" in a Bot's chat: the user's own move to a fresh part. The fresh part
-  // opens with the deterministic handoff package and no note is written by the model.
-  // `blank` moves the same way and the fresh part opens with nothing. Either way the
-  // part it replaces is archived, which stops what runs in it, so a Bot that works
-  // starts no new part. A member's conversation in a group moves the handoff way only.
+  // "New session" in a Bot's chat: the user's own move to a fresh part. The model writes
+  // the handoff note first, as it does when a long part moves on; without a usable note
+  // the fresh part opens with the handoff package alone. `blank` moves the same way and
+  // the fresh part opens with nothing. Either way the part it replaces is archived,
+  // which stops what runs in it, so a Bot that works starts no new part. A member's
+  // conversation in a group moves the handoff way only.
   async function newPart(sessionId, { blank = false } = {}) {
     await rt.load()
     if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })

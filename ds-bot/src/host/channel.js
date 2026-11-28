@@ -668,8 +668,8 @@ export function install(rt) {
         }
         // Without `manual`: the recovery escape hatch when continuous context overflow
         // prevents auto-switching. With `manual`: the user's own "New session", a move to
-        // a fresh part while the Bot is idle, with the handoff package unless `blank`.
-        // `roomId` names a member's conversation in that group.
+        // a fresh part while the Bot is idle, with a handoff note and the handoff
+        // package unless `blank`. `roomId` names a member's conversation in that group.
         case 'new-part': {
           await rt.load()
           const botId = String(body.botId ?? '')
