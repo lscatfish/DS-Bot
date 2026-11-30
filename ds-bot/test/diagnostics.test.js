@@ -71,7 +71,8 @@ test('warnings are kept, cleaned, written to the log, and read back after a rest
 
   const report = await rt.diagnostics.report({ client: { surface: 'Web', language: 'zh-CN', userAgent: 'Test/1' }, clientErrors: [{ time: 1, text: 'state: HTTP 502' }] })
   assert.equal(report.issuesUrl, 'https://github.com/Fei-Craft/DS-Bot/issues/new')
-  assert.match(report.markdown, /\| DS Bot \| \d+\.\d+\.\d+ \|/)
+  // This fork's versions carry a prerelease tag (`0.4.3-fork.1`).
+  assert.match(report.markdown, /\| DS Bot \| \d+\.\d+\.\d+(?:-[\w.]+)? \|/)
   assert.match(report.markdown, /\| Surface \| Web \|/)
   assert.match(report.markdown, /\| Models \| deepseek\/deepseek-chat \|/)
   assert.match(report.markdown, /WARN host \[EACCES\] state write failed/)
