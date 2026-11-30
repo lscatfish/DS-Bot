@@ -5280,19 +5280,18 @@ export function install(rt) {
     return !await partHasArrived(target).catch(() => false)
   }
 
-  // "New session" in a Bot's chat: the user's own move to a fresh part. The model writes
-  // the handoff note first, as it does when a long part moves on; without a usable note
-  // the fresh part opens with the handoff package alone. `blank` moves the same way and
-  // the fresh part opens with nothing. The part it replaces is archived, which stops what
-  // runs in it, so a Bot that works starts no new part, a background job included; and a
-  // part in which nothing arrived yet is already new, so it does not move. A member's
-  // conversation in a group moves the handoff way only.
+  // "New session" in a Bot's chat, or in a member's conversation in a group: the user's
+  // own move to a fresh part. The model writes the handoff note first, as it does when a
+  // long part moves on; without a usable note the fresh part opens with the handoff
+  // package alone. `blank` moves the same way and the fresh part opens with nothing. The
+  // part it replaces is archived, which stops what runs in it, so a Bot that works starts
+  // no new part, a background job included; and a part in which nothing arrived yet is
+  // already new, so it does not move.
   async function newPart(sessionId, { blank = false } = {}) {
     await rt.load()
     if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
     const place = placeOf(sessionId)
     if (place?.botId === undefined) throw Object.assign(new Error("Only a Bot's own conversation can start a fresh part"), { code: 'bot/invalid' })
-    if (blank && place.roomId !== undefined) throw Object.assign(new Error('A blank part starts only in a Bot\'s own conversation'), { code: 'bot/invalid' })
     if (switches.has(sessionId)) throw Object.assign(new Error('This conversation is already moving to a new part'), { code: 'bot/busy' })
     const agent = await rt.resolveAgent(sessionId)
     // A job list that cannot be read proves nothing and counts as busy; a job the

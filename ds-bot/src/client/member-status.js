@@ -1,10 +1,12 @@
 import { createElement as h, Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { BotMark, colorOf, toolState } from './mark.js'
 import { inkText } from './inks.js'
 import { ChevronDownIcon } from './icons.js'
 import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { SPRING_SHAPE, SPRING_TAP, spring, useLinger } from './motion.js'
 import { alwaysAllowScopeLabel, cleanApprovalReason } from './approval-helpers.js'
+import { useAnchoredMenu } from './model-menu.js'
 import { t } from './i18n.js'
 
 // -------------------------------------------------------------------------
@@ -241,19 +243,51 @@ export function StopMemberWork({ entry, bot, room, actions }) {
   return h('button', { type: 'button', className: 'bt-member-stop', disabled: stopping, 'aria-label': `${t('Stop')} · ${bot.name}`, onClick: stop }, t('Stop'))
 }
 
-// A member's conversation in this group starts a fresh part with a handoff from here, as
-// "New session" does in a Bot's own chat, since the user cannot reach that Session
-// otherwise. Only a member that is idle here shows it: a working one keeps its conversation.
-// One that is already new rests, with the reason the host would give.
+// "New session" with both ways to start, as a Bot's own chat offers them: the button
+// starts a fresh part with a handoff note, and the caret beside it opens a menu with that
+// way and the blank start. While the conversation is already new both rest, with the
+// reason the host would give.
+export function SessionStart({ label, title, reason, className, disabled = false, onPick }) {
+  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(200)
+  const ways = t('Ways to start a new session')
+  const rest = reason !== undefined
+  const pick = (blank) => {
+    close()
+    onPick(blank)
+  }
+  return h(Fragment, null,
+    h('span', { className: 'bt-part-start' },
+      h('button', { type: 'button', className, disabled: disabled || rest, 'aria-label': reason ?? title, title: reason ?? title, onClick: () => pick(false) }, label),
+      h('button', {
+        ref: button, type: 'button', className: `${className} bt-part-caret`, disabled: disabled || rest, 'aria-label': ways, title: ways,
+        'aria-haspopup': 'menu', 'aria-expanded': isOpen, onClick: isOpen ? close : open,
+      }, h(ChevronDownIcon))),
+    shownPlace ? h(SessionWaysMenu, { place: shownPlace, leaving, menu, ways, pick }) : null)
+}
+
+// The caret's menu, in a portal to the page: the panel's scroll box would clip it.
+export function SessionWaysMenu({ place, leaving, menu, ways, pick }) {
+  const way = (blank, label) => h('button', { type: 'button', role: 'menuitem', onClick: () => pick(blank) }, h('span', { className: 'bt-menu-label' }, label))
+  return createPortal(h('div', {
+    ref: menu, className: `bt-menu${place.bottom !== undefined ? ' bt-menu-up' : ''}`, role: 'menu', 'aria-label': ways,
+    style: place, 'data-leaving': leaving || undefined,
+  }, way(false, t('With a handoff note')), way(true, t('Blank session'))), document.body)
+}
+
+// A member's conversation in this group starts a fresh part from here, as "New session"
+// does in a Bot's own chat, since the user cannot reach that Session otherwise: with a
+// handoff note from the button, or blank from its menu. Only a member that is idle here
+// shows it: a working one keeps its conversation. One that is already new rests, with the
+// reason the host would give.
 export function NewMemberPart({ entry, bot, room, roster, actions, fresh = false }) {
   const [starting, setStarting] = useState(false)
   const [started, setStarted] = useState(false)
   const timer = useRef(null)
   useLayoutEffect(() => () => clearTimeout(timer.current), [])
   if (roster?.readOnly || typeof actions.startNewPart !== 'function' || (entry !== undefined && entry.state !== 'idle')) return null
-  const start = () => {
+  const start = (blank) => {
     setStarting(true)
-    void Promise.resolve(actions.startNewPart(bot.id, { roomId: room.id }))
+    void Promise.resolve(actions.startNewPart(bot.id, { roomId: room.id, blank }))
       .then(() => {
         setStarted(true)
         timer.current = setTimeout(() => setStarted(false), 2200)
@@ -261,16 +295,21 @@ export function NewMemberPart({ entry, bot, room, roster, actions, fresh = false
       .catch(error => actions.reportError?.(error, 'new-part'))
       .finally(() => setStarting(false))
   }
-  const label = t('Start a new session for {name} in this group', { name: bot.name })
-  const reason = fresh ? t('This conversation is already new: nothing has arrived in it since it started') : label
-  return h('button', { type: 'button', className: 'bt-member-stop', disabled: starting || fresh, 'aria-label': reason, title: reason, onClick: start }, started ? t('Started') : t('New session'))
+  return h(SessionStart, {
+    label: started ? t('Started') : t('New session'),
+    title: t('Start a new session for {name} in this group', { name: bot.name }),
+    reason: fresh ? t('This conversation is already new: nothing has arrived in it since it started') : undefined,
+    className: 'bt-member-stop',
+    disabled: starting,
+    onPick: start,
+  })
 }
 
-// "New session for all": every member's conversation in this group starts a fresh part
-// with a handoff, for a group whose work is done. The host refuses a member that works
-// here and one whose conversation is already new; both are counted, not started.
-export async function startNewParts(members, roomId, actions) {
-  const outcomes = await Promise.allSettled(members.map(member => Promise.resolve().then(() => actions.startNewPart(member.id, { roomId }))))
+// "New session for all": every member's conversation in this group starts a fresh part,
+// with a handoff note or blank. The host refuses a member that works here and one whose
+// conversation is already new; both are counted, not started.
+export async function startNewParts(members, roomId, actions, blank = false) {
+  const outcomes = await Promise.allSettled(members.map(member => Promise.resolve().then(() => actions.startNewPart(member.id, { roomId, blank }))))
   const kept = []
   let fresh = 0
   outcomes.forEach((outcome, index) => {
@@ -278,19 +317,19 @@ export async function startNewParts(members, roomId, actions) {
     if (outcome.reason?.code === 'bot/fresh') fresh += 1
     else kept.push(members[index].name)
   })
-  return { moved: members.length - fresh - kept.length, fresh, kept }
+  return { moved: members.length - fresh - kept.length, fresh, kept, blank }
 }
 
 // What "New session for all" did, one line per fact.
-export const newPartsResultLines = ({ moved, fresh, kept }) => [
-  t('New session started for {count} members', { count: moved }),
+export const newPartsResultLines = ({ moved, fresh, kept, blank = false }) => [
+  blank ? t('Blank session started for {count} members', { count: moved }) : t('New session started for {count} members', { count: moved }),
   ...(fresh > 0 ? [t('{count} members were already new', { count: fresh })] : []),
   ...(kept.length > 0 ? [t('{names} kept their conversation', { names: kept.join(', ') })] : []),
 ]
 
-// The head of a group's member list: its count, "New session for all", and Stop all;
-// under it, what the last "New session for all" did. The button rests while every
-// member's conversation here is already new.
+// The head of a group's member list: its count, "New session for all" with both ways to
+// start, and Stop all; under it, what the last "New session for all" did. The button
+// rests while every member's conversation here is already new.
 export function MembersHead({ title, room, members, entries, roster, actions, isFresh = () => false }) {
   const [starting, setStarting] = useState(false)
   const [result, setResult] = useState(null)
@@ -298,19 +337,24 @@ export function MembersHead({ title, room, members, entries, roster, actions, is
     return h(Fragment, null,
       h('div', { className: 'bt-members-head' }, h('div', { className: 'bt-section-title' }, title), h(StopRoomWork, { room, entries, actions })))
   }
-  const start = async () => {
+  const start = async (blank) => {
     setStarting(true)
-    setResult(await startNewParts(members, room.id, actions))
+    setResult(await startNewParts(members, room.id, actions, blank))
     setStarting(false)
   }
-  const label = t('Start a new session in this group for every member')
   const allFresh = members.every(member => isFresh({ botId: member.id, roomId: room.id }))
-  const reason = allFresh ? t('This conversation is already new: nothing has arrived in it since it started') : label
   return h(Fragment, null,
     h('div', { className: 'bt-members-head' },
       h('div', { className: 'bt-section-title' }, title),
       h('div', { className: 'bt-actions' },
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: starting || allFresh, 'aria-label': reason, title: reason, onClick: start }, t('New session for all')),
+        h(SessionStart, {
+          label: t('New session for all'),
+          title: t('Start a new session in this group for every member'),
+          reason: allFresh ? t('This conversation is already new: nothing has arrived in it since it started') : undefined,
+          className: 'bt-soft bt-soft-sm',
+          disabled: starting,
+          onPick: start,
+        }),
         h(StopRoomWork, { room, entries, actions }))),
     result === null ? null : h('div', { className: 'bt-members-result', role: 'status' },
       newPartsResultLines(result).map(line => h('div', { key: line }, line))))
@@ -428,6 +472,13 @@ export const MEMBER_CSS = `
 .bt-member-stop:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-member-stop:active:not(:disabled){scale:.94}
 .bt-member-stop:disabled{opacity:.5;cursor:default}
+/* "New session" and its caret make one pill; the caret's menu is a bt-menu. */
+.bt-part-start{display:inline-flex;flex:none;border-radius:999px}
+.bt-part-start>button:first-child{border-radius:999px 0 0 999px}
+.bt-part-start>.bt-part-caret{width:24px;padding:0;justify-content:center;margin-left:-1px;border-radius:0 999px 999px 0}
+.bt-part-start>.bt-part-caret svg{width:12px;height:12px}
+.bt-part-start:has(>.bt-member-stop){box-shadow:inset 0 0 0 .5px var(--bt-line-2)}
+.bt-part-start>.bt-member-stop{box-shadow:none}
 .bt-member-cards{display:flex;flex-direction:column;gap:6px;padding:2px 8px 8px 50px}
 .bt-mw-card{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:12px;background:var(--bt-hover);font-size:12px;line-height:17px;color:var(--bt-ink-2);animation:bt-rise .2s ease-out backwards}
 .bt-mw-head{display:flex;align-items:center;gap:6px;min-width:0}

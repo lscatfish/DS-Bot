@@ -174,10 +174,12 @@ test("new-part and compact-now name the Bot's current part, or a group member's"
   assert.deepEqual(asked.pop(), ['w2', { blank: true }])
   assert.equal((await call('compact-now', { botId: 'w1' })).ok, true)
   assert.deepEqual(asked.pop(), ['w2'])
-  // A member's conversation in a group.
+  // A member's conversation in a group, with a handoff or blank.
   rt.state.rooms.r1 = { id: 'r1', name: 'Room', members: ['w1'], sessions: { w1: 'g2' }, segments: {} }
   assert.equal((await call('new-part', { botId: 'w1', manual: true, roomId: 'r1' })).ok, true)
-  assert.deepEqual(asked.pop(), ['g2'])
+  assert.deepEqual(asked.pop(), ['g2', { blank: false }])
+  assert.equal((await call('new-part', { botId: 'w1', manual: true, roomId: 'r1', blank: true })).ok, true)
+  assert.deepEqual(asked.pop(), ['g2', { blank: true }])
   delete rt.state.rooms.r1.sessions.w1
   const none = await call('new-part', { botId: 'w1', manual: true, roomId: 'r1' })
   assert.equal(none.ok, false)

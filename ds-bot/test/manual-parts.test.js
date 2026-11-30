@@ -203,22 +203,34 @@ test('a new session is refused while the Bot works, and the part stays', async (
   await run.until(() => run.bot.sessionId === 's2')
 })
 
-test('a blank part starts only in a Bot\'s own conversation; a group member moves with a handoff', async () => {
-  const run = makeHarness()
-  const room = { id: 'r1', name: 'Room', members: ['b1'], sessions: { b1: 'g1' }, segments: {} }
-  run.rt.groupOwners.set('g1', { botId: 'b1', roomId: 'r1' })
-  run.rt.roomOf = () => room
-  run.rt.sessionOfRoom = () => 'room-own'
-  run.rt.selectRoomSession = async () => {}
-  run.rt.settleRoomReports = async () => {}
-  const member = { ...run.agent, id: 'g1', session: { ...run.agent.session, id: 'g1' } }
-  run.rt.resolveAgent = async id => (id === 's2' ? run.fresh : member)
-  await assert.rejects(run.rt.newPart('g1', { blank: true }), /blank part starts only in a Bot's own conversation/)
-  assert.equal(await run.rt.newPart('g1'), true)
-  await run.until(() => room.sessions.b1 === 's2' && !run.rt.isSwitchingPart('g1'))
-  assert.deepEqual(room.segments.b1.map(segment => segment.sessionId), ['g1'])
-  assert.match(textOf(run.followed[0]), /your conversation in the group chat "Room"/)
-  assert.equal(run.bot.sessionId, 's1', "the Bot's own chat stays")
+test('a group member moves with a handoff, or blank: nothing is carried and no note is asked for', async () => {
+  const inGroup = () => {
+    const run = makeHarness()
+    const room = { id: 'r1', name: 'Room', members: ['b1'], sessions: { b1: 'g1' }, segments: {} }
+    run.rt.groupOwners.set('g1', { botId: 'b1', roomId: 'r1' })
+    run.rt.roomOf = () => room
+    run.rt.sessionOfRoom = () => 'room-own'
+    run.rt.selectRoomSession = async () => {}
+    run.rt.settleRoomReports = async () => {}
+    const member = { ...run.agent, id: 'g1', session: { ...run.agent.session, id: 'g1' } }
+    run.rt.resolveAgent = async id => (id === 's2' ? run.fresh : member)
+    return { ...run, room }
+  }
+  const moved = inGroup()
+  assert.equal(await moved.rt.newPart('g1'), true)
+  await moved.until(() => moved.room.sessions.b1 === 's2' && !moved.rt.isSwitchingPart('g1'))
+  assert.deepEqual(moved.room.segments.b1.map(segment => segment.sessionId), ['g1'])
+  assert.match(textOf(moved.followed[0]), /your conversation in the group chat "Room"/)
+  assert.equal(moved.bot.sessionId, 's1', "the Bot's own chat stays")
+
+  const blank = inGroup()
+  assert.equal(await blank.rt.newPart('g1', { blank: true }), true)
+  await blank.until(() => blank.room.sessions.b1 === 's2' && !blank.rt.isSwitchingPart('g1'))
+  assert.deepEqual(blank.room.segments.b1.map(segment => segment.sessionId), ['g1'])
+  assert.deepEqual(blank.followed, [])
+  assert.deepEqual(blank.noteCalls, [])
+  assert.equal(blank.rt.state.switching.g1, undefined)
+  assert.equal(blank.bot.sessionId, 's1')
 })
 
 test('whether a conversation is already new tells the button when to rest', async () => {

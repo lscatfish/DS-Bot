@@ -10,21 +10,29 @@ const bundle = await build({
   external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
 })
 const module = { exports: {} }
+// What the caret's menu portals to the page.
+const portals = []
+const DOCUMENT_BODY = {}
 runInNewContext(bundle.outputFiles[0].text, {
-  module, exports: module.exports, setTimeout, clearTimeout,
+  module, exports: module.exports, setTimeout, clearTimeout, document: { body: DOCUMENT_BODY },
   require: (name) => {
     const platform = {
       react: { createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx }, useContext: ctx => ctx.value, useMemo: make => make(), useCallback: fn => fn, useId: () => 'dv-id', useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),  createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }), useState: initial => [initial, () => {}], useEffect: () => {}, useRef: initial => ({ current: initial }), useLayoutEffect: () => {}, Fragment: 'fragment' },
-      'react-dom': {},
+      'react-dom': { createPortal: (...args) => portals.push(args) },
       '@deepseek-ai/dsh-client-ui-primitives': {},
     }
     if (!(name in platform)) throw new Error(`no platform module ${name}`)
     return platform[name]
   },
 })
-const { busyMembers, summaryText, MemberDock, MemberState, MembersHead, StopMemberWork, StopRoomWork, memberWork, newPartsResultLines, roomApprovals, startNewParts } = module.exports
+const { busyMembers, summaryText, MemberDock, MemberState, MembersHead, NewMemberPart, SessionStart, SessionWaysMenu, StopMemberWork, StopRoomWork, memberWork, newPartsResultLines, roomApprovals, startNewParts } = module.exports
 // Values from the bundle's realm compare by content only.
 const plain = value => JSON.parse(JSON.stringify(value))
+// The button and the caret of a "New session" split control in an element tree.
+const splitOf = (node) => {
+  const pair = SessionStart(node.props).children[0].children
+  return [pair[0], pair[1]]
+}
 // The dock's capsule in an element tree.
 const capsuleOf = (node) => {
   if (node === null || typeof node !== 'object') return null
@@ -123,38 +131,79 @@ test('a failed stop of a group\'s work is reported', async () => {
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(reported, [['connection lost', 'stop']])
 })
-// "New session for all": every member's conversation in the group starts a fresh part. A
-// member still working keeps its conversation and is named; one already new is counted.
+// "New session for all": every member's conversation in the group starts a fresh part, with
+// a handoff note or blank. A member still working keeps its conversation and is named; one
+// already new is counted.
 test('"New session for all" starts a fresh part for every member and reports the rest', async () => {
   const room = team.roomsById.r1
   const members = room.members.map(id => team.byId[id])
   const calls = []
-  const actions = { startNewPart: (botId, { roomId }) => {
-    calls.push([botId, roomId])
+  const actions = { startNewPart: (botId, { roomId, blank }) => {
+    calls.push([botId, roomId, blank])
     if (botId === 'b') return Promise.reject(Object.assign(new Error('The Bot is working'), { code: 'bot/busy' }))
     if (botId === 'c') return Promise.reject(Object.assign(new Error('already new'), { code: 'bot/fresh' }))
     return Promise.resolve(true)
   } }
   const result = await startNewParts(members, room.id, actions)
-  assert.deepEqual(calls, [['a', 'r1'], ['b', 'r1'], ['c', 'r1'], ['d', 'r1']])
-  assert.deepEqual(plain(result), { moved: 2, fresh: 1, kept: ['Flint'] })
+  assert.deepEqual(plain(calls), [['a', 'r1', false], ['b', 'r1', false], ['c', 'r1', false], ['d', 'r1', false]])
+  assert.deepEqual(plain(result), { moved: 2, fresh: 1, kept: ['Flint'], blank: false })
   assert.deepEqual(plain(newPartsResultLines(result)), ['New session started for 2 members', '1 members were already new', 'Flint kept their conversation'])
   assert.deepEqual(plain(newPartsResultLines({ moved: 4, fresh: 0, kept: [] })), ['New session started for 4 members'])
+  // Blank: the same members, the blank way.
+  const blank = await startNewParts(members, room.id, actions, true)
+  assert.deepEqual(plain(calls.slice(4)), [['a', 'r1', true], ['b', 'r1', true], ['c', 'r1', true], ['d', 'r1', true]])
+  assert.deepEqual(plain(newPartsResultLines(blank)), ['Blank session started for 2 members', '1 members were already new', 'Flint kept their conversation'])
   // The head shows the button beside Stop all; read-only, it shows the title and Stop all only.
   const head = MembersHead({ title: 'Members · 4', room, members, entries: [], roster: team, actions })
-  const button = head.children[0].children[1].children[0]
+  const [button, caret] = splitOf(head.children[0].children[1].children[0])
   assert.equal(button.children[0], 'New session for all')
   assert.equal(button.props['aria-label'], 'Start a new session in this group for every member')
+  assert.equal(caret.props['aria-label'], 'Ways to start a new session')
   button.props.onClick()
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(calls.length, 8)
+  assert.equal(calls.length, 12)
   const readOnly = MembersHead({ title: 'Members · 4', room, members, entries: [], roster: { ...team, readOnly: true }, actions })
   assert.deepEqual(readOnly.children.map(child => child.props?.className), ['bt-members-head'])
-  // While every member's conversation here is already new, the button rests and says why.
-  const resting = MembersHead({ title: 'Members · 4', room, members, entries: [], roster: team, actions, isFresh: () => true })
-    .children[0].children[1].children[0]
+  // While every member's conversation here is already new, both rest and the button says why.
+  const [resting, restingCaret] = splitOf(MembersHead({ title: 'Members · 4', room, members, entries: [], roster: team, actions, isFresh: () => true })
+    .children[0].children[1].children[0])
   assert.equal(resting.props.disabled, true)
   assert.match(resting.props.title, /already new/)
+  assert.equal(restingCaret.props.disabled, true)
+})
+// A member's row starts its conversation in this group with a handoff note from the
+// button, or blank from the caret's menu.
+test('"New session" on a member\'s row offers the blank start beside the handoff one', () => {
+  const calls = []
+  const room = team.roomsById.r1
+  const actions = { startNewPart: (botId, options) => { calls.push([botId, options]); return Promise.resolve(true) } }
+  const row = (extra) => NewMemberPart({ entry: { state: 'idle' }, bot: team.byId.a, room, roster: team, actions, ...extra })
+  const [button, caret] = splitOf(row())
+  assert.equal(button.children[0], 'New session')
+  assert.equal(button.props['aria-label'], 'Start a new session for Anvil in this group')
+  assert.equal(caret.props['aria-label'], 'Ways to start a new session')
+  assert.equal(caret.props['aria-haspopup'], 'menu')
+  button.props.onClick()
+  assert.deepEqual(plain(calls.pop()), ['a', { roomId: 'r1', blank: false }])
+  row().props.onPick(true)
+  assert.deepEqual(plain(calls.pop()), ['a', { roomId: 'r1', blank: true }])
+  // A member at work here, or a read-only window, shows no way to start.
+  assert.equal(NewMemberPart({ entry: { state: 'work' }, bot: team.byId.a, room, roster: team, actions }), null)
+  assert.equal(row({ roster: { ...team, readOnly: true } }), null)
+  // Already new: both rest, with the reason the host would give.
+  const [resting, restingCaret] = splitOf(row({ fresh: true }))
+  assert.equal(resting.props.disabled, true)
+  assert.match(resting.props.title, /already new/)
+  assert.equal(restingCaret.props.disabled, true)
+  // The caret's menu goes to the page, not to the panel's scroll box, which would clip it.
+  const picks = []
+  SessionWaysMenu({ place: { left: 10, top: 20 }, leaving: false, menu: { current: null }, ways: 'Ways to start a new session', pick: blank => picks.push(blank) })
+  const [menu, container] = portals.pop()
+  assert.equal(container, DOCUMENT_BODY)
+  assert.equal(menu.props.className, 'bt-menu')
+  assert.deepEqual(menu.children.map(item => item.children[0].children[0]), ['With a handoff note', 'Blank session'])
+  for (const item of menu.children) item.props.onClick()
+  assert.deepEqual(picks, [false, true])
 })
 // The capsule's label and what a click on it asks for.
 const dock = (sessionId, work) => {

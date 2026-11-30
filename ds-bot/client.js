@@ -2050,6 +2050,9 @@ var init_zh = __esm({
       "New session started for {count} members": "已为 {count} 个成员开新会话",
       "{count} members were already new": "{count} 个成员的会话本来就是新的，没有动",
       "{names} kept their conversation": "{names} 没有换",
+      "With a handoff note": "带交接说明",
+      "Ways to start a new session": "选择怎样开新会话",
+      "Blank session started for {count} members": "已为 {count} 个成员开空白会话",
       "Moving…": "正在转后台…",
       "Move current work to background": "将当前工作转到后台",
       "Answer or dismiss the open card first": "请先回复或关闭当前卡片",
@@ -5377,6 +5380,9 @@ var init_ja = __esm({
       "New session started for {count} members": "{count} 人のメンバーの新しいセッションを開始しました",
       "{count} members were already new": "{count} 人のメンバーはすでに新しいセッションでした",
       "{names} kept their conversation": "{names} は会話を変えませんでした",
+      "With a handoff note": "引き継ぎメモ付き",
+      "Ways to start a new session": "新しいセッションの始め方",
+      "Blank session started for {count} members": "{count} 人のメンバーの空のセッションを開始しました",
       "Moving…": "移動中…",
       "Move current work to background": "現在の作業をバックグラウンドへ移動",
       "Answer or dismiss the open card first": "先に開いているカードに回答するか閉じてください",
@@ -9331,6 +9337,9 @@ var init_ko = __esm({
       "New session started for {count} members": "{count}명의 멤버에 대해 새 세션을 시작했습니다",
       "{count} members were already new": "{count}명의 멤버는 이미 새 세션이었습니다",
       "{names} kept their conversation": "{names}은(는) 기존 세션을 유지했습니다",
+      "With a handoff note": "인계 메모 포함",
+      "Ways to start a new session": "새 세션을 시작하는 방법",
+      "Blank session started for {count} members": "{count}명의 멤버에 대해 빈 세션을 시작했습니다",
       "Moving…": "이동 중…",
       "Move current work to background": "현재 작업을 백그라운드로 옮기기",
       "Answer or dismiss the open card first": "열려 있는 카드에 먼저 응답하거나 닫아 주세요",
@@ -13288,6 +13297,9 @@ var init_es = __esm({
       "New session started for {count} members": "Sesión nueva iniciada para {count} miembros",
       "{count} members were already new": "{count} miembros ya tenían una sesión nueva",
       "{names} kept their conversation": "{names} conservaron su conversación",
+      "With a handoff note": "Con una nota de traspaso",
+      "Ways to start a new session": "Formas de empezar una sesión nueva",
+      "Blank session started for {count} members": "Sesión en blanco iniciada para {count} miembros",
       "Moving…": "Moviendo…",
       "Move current work to background": "Pasar el trabajo actual a segundo plano",
       "Answer or dismiss the open card first": "Responde o cierra primero la tarjeta abierta",
@@ -17203,6 +17215,9 @@ var init_fr = __esm({
       "New session started for {count} members": "Nouvelle session démarrée pour {count} membres",
       "{count} members were already new": "{count} membres avaient déjà une session nouvelle",
       "{names} kept their conversation": "{names} ont gardé leur conversation",
+      "With a handoff note": "Avec une note de passation",
+      "Ways to start a new session": "Façons de démarrer une nouvelle session",
+      "Blank session started for {count} members": "Session vide démarrée pour {count} membres",
       "Moving…": "Déplacement…",
       "Move current work to background": "Déplacer le travail en cours en arrière-plan",
       "Answer or dismiss the open card first": "Répondez ou fermez d’abord la carte ouverte",
@@ -21157,6 +21172,9 @@ var init_de = __esm({
       "New session started for {count} members": "Neue Sitzung für {count} Mitglieder gestartet",
       "{count} members were already new": "{count} Mitglieder waren bereits neu",
       "{names} kept their conversation": "{names} behalten ihre Unterhaltung",
+      "With a handoff note": "Mit Übergabenotiz",
+      "Ways to start a new session": "Arten, eine neue Sitzung zu starten",
+      "Blank session started for {count} members": "Leere Sitzung für {count} Mitglieder gestartet",
       "Moving…": "Wird verschoben…",
       "Move current work to background": "Aktuelle Arbeit in den Hintergrund verschieben",
       "Answer or dismiss the open card first": "Beantworte oder schließe zuerst die offene Karte",
@@ -54701,6 +54719,7 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
 
 // src/client/member-status.js
 var import_react42 = require("react");
+var import_react_dom10 = require("react-dom");
 var NO_WORK2 = { bots: {}, rooms: {}, approvals: [] };
 var NO_COMPUTER = { asks: {} };
 var FACES_MAX2 = 3;
@@ -54910,25 +54929,71 @@ function StopMemberWork({ entry, bot, room: room2, actions }) {
   };
   return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: stopping, "aria-label": `${t("Stop")} · ${bot.name}`, onClick: stop }, t("Stop"));
 }
+function SessionStart({ label, title, reason, className, disabled = false, onPick }) {
+  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(200);
+  const ways = t("Ways to start a new session");
+  const rest = reason !== void 0;
+  const pick2 = (blank3) => {
+    close();
+    onPick(blank3);
+  };
+  return (0, import_react42.createElement)(
+    import_react42.Fragment,
+    null,
+    (0, import_react42.createElement)(
+      "span",
+      { className: "bt-part-start" },
+      (0, import_react42.createElement)("button", { type: "button", className, disabled: disabled || rest, "aria-label": reason ?? title, title: reason ?? title, onClick: () => pick2(false) }, label),
+      (0, import_react42.createElement)("button", {
+        ref: button,
+        type: "button",
+        className: `${className} bt-part-caret`,
+        disabled: disabled || rest,
+        "aria-label": ways,
+        title: ways,
+        "aria-haspopup": "menu",
+        "aria-expanded": isOpen,
+        onClick: isOpen ? close : open
+      }, (0, import_react42.createElement)(ChevronDownIcon))
+    ),
+    shownPlace ? (0, import_react42.createElement)(SessionWaysMenu, { place: shownPlace, leaving, menu, ways, pick: pick2 }) : null
+  );
+}
+function SessionWaysMenu({ place, leaving, menu, ways, pick: pick2 }) {
+  const way = (blank3, label) => (0, import_react42.createElement)("button", { type: "button", role: "menuitem", onClick: () => pick2(blank3) }, (0, import_react42.createElement)("span", { className: "bt-menu-label" }, label));
+  return (0, import_react_dom10.createPortal)((0, import_react42.createElement)("div", {
+    ref: menu,
+    className: `bt-menu${place.bottom !== void 0 ? " bt-menu-up" : ""}`,
+    role: "menu",
+    "aria-label": ways,
+    style: place,
+    "data-leaving": leaving || void 0
+  }, way(false, t("With a handoff note")), way(true, t("Blank session"))), document.body);
+}
 function NewMemberPart({ entry, bot, room: room2, roster, actions, fresh = false }) {
   const [starting, setStarting] = (0, import_react42.useState)(false);
   const [started, setStarted] = (0, import_react42.useState)(false);
   const timer2 = (0, import_react42.useRef)(null);
   (0, import_react42.useLayoutEffect)(() => () => clearTimeout(timer2.current), []);
   if (roster?.readOnly || typeof actions.startNewPart !== "function" || entry !== void 0 && entry.state !== "idle") return null;
-  const start = () => {
+  const start = (blank3) => {
     setStarting(true);
-    void Promise.resolve(actions.startNewPart(bot.id, { roomId: room2.id })).then(() => {
+    void Promise.resolve(actions.startNewPart(bot.id, { roomId: room2.id, blank: blank3 })).then(() => {
       setStarted(true);
       timer2.current = setTimeout(() => setStarted(false), 2200);
     }).catch((error) => actions.reportError?.(error, "new-part")).finally(() => setStarting(false));
   };
-  const label = t("Start a new session for {name} in this group", { name: bot.name });
-  const reason = fresh ? t("This conversation is already new: nothing has arrived in it since it started") : label;
-  return (0, import_react42.createElement)("button", { type: "button", className: "bt-member-stop", disabled: starting || fresh, "aria-label": reason, title: reason, onClick: start }, started ? t("Started") : t("New session"));
+  return (0, import_react42.createElement)(SessionStart, {
+    label: started ? t("Started") : t("New session"),
+    title: t("Start a new session for {name} in this group", { name: bot.name }),
+    reason: fresh ? t("This conversation is already new: nothing has arrived in it since it started") : void 0,
+    className: "bt-member-stop",
+    disabled: starting,
+    onPick: start
+  });
 }
-async function startNewParts(members, roomId, actions) {
-  const outcomes = await Promise.allSettled(members.map((member) => Promise.resolve().then(() => actions.startNewPart(member.id, { roomId }))));
+async function startNewParts(members, roomId, actions, blank3 = false) {
+  const outcomes = await Promise.allSettled(members.map((member) => Promise.resolve().then(() => actions.startNewPart(member.id, { roomId, blank: blank3 }))));
   const kept = [];
   let fresh = 0;
   outcomes.forEach((outcome, index) => {
@@ -54936,10 +55001,10 @@ async function startNewParts(members, roomId, actions) {
     if (outcome.reason?.code === "bot/fresh") fresh += 1;
     else kept.push(members[index].name);
   });
-  return { moved: members.length - fresh - kept.length, fresh, kept };
+  return { moved: members.length - fresh - kept.length, fresh, kept, blank: blank3 };
 }
-var newPartsResultLines = ({ moved, fresh, kept }) => [
-  t("New session started for {count} members", { count: moved }),
+var newPartsResultLines = ({ moved, fresh, kept, blank: blank3 = false }) => [
+  blank3 ? t("Blank session started for {count} members", { count: moved }) : t("New session started for {count} members", { count: moved }),
   ...fresh > 0 ? [t("{count} members were already new", { count: fresh })] : [],
   ...kept.length > 0 ? [t("{names} kept their conversation", { names: kept.join(", ") })] : []
 ];
@@ -54953,14 +55018,12 @@ function MembersHead({ title, room: room2, members, entries: entries2, roster, a
       (0, import_react42.createElement)("div", { className: "bt-members-head" }, (0, import_react42.createElement)("div", { className: "bt-section-title" }, title), (0, import_react42.createElement)(StopRoomWork, { room: room2, entries: entries2, actions }))
     );
   }
-  const start = async () => {
+  const start = async (blank3) => {
     setStarting(true);
-    setResult(await startNewParts(members, room2.id, actions));
+    setResult(await startNewParts(members, room2.id, actions, blank3));
     setStarting(false);
   };
-  const label = t("Start a new session in this group for every member");
   const allFresh = members.every((member) => isFresh({ botId: member.id, roomId: room2.id }));
-  const reason = allFresh ? t("This conversation is already new: nothing has arrived in it since it started") : label;
   return (0, import_react42.createElement)(
     import_react42.Fragment,
     null,
@@ -54971,7 +55034,14 @@ function MembersHead({ title, room: room2, members, entries: entries2, roster, a
       (0, import_react42.createElement)(
         "div",
         { className: "bt-actions" },
-        (0, import_react42.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: starting || allFresh, "aria-label": reason, title: reason, onClick: start }, t("New session for all")),
+        (0, import_react42.createElement)(SessionStart, {
+          label: t("New session for all"),
+          title: t("Start a new session in this group for every member"),
+          reason: allFresh ? t("This conversation is already new: nothing has arrived in it since it started") : void 0,
+          className: "bt-soft bt-soft-sm",
+          disabled: starting,
+          onPick: start
+        }),
         (0, import_react42.createElement)(StopRoomWork, { room: room2, entries: entries2, actions })
       )
     ),
@@ -55098,6 +55168,13 @@ var MEMBER_CSS = `
 .bt-member-stop:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-member-stop:active:not(:disabled){scale:.94}
 .bt-member-stop:disabled{opacity:.5;cursor:default}
+/* "New session" and its caret make one pill; the caret's menu is a bt-menu. */
+.bt-part-start{display:inline-flex;flex:none;border-radius:999px}
+.bt-part-start>button:first-child{border-radius:999px 0 0 999px}
+.bt-part-start>.bt-part-caret{width:24px;padding:0;justify-content:center;margin-left:-1px;border-radius:0 999px 999px 0}
+.bt-part-start>.bt-part-caret svg{width:12px;height:12px}
+.bt-part-start:has(>.bt-member-stop){box-shadow:inset 0 0 0 .5px var(--bt-line-2)}
+.bt-part-start>.bt-member-stop{box-shadow:none}
 .bt-member-cards{display:flex;flex-direction:column;gap:6px;padding:2px 8px 8px 50px}
 .bt-mw-card{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:12px;background:var(--bt-hover);font-size:12px;line-height:17px;color:var(--bt-ink-2);animation:bt-rise .2s ease-out backwards}
 .bt-mw-head{display:flex;align-items:center;gap:6px;min-width:0}
@@ -56255,7 +56332,7 @@ var INBOX_CSS = `
 
 // src/client/sidebar.js
 var import_react47 = require("react");
-var import_react_dom10 = require("react-dom");
+var import_react_dom11 = require("react-dom");
 var MAX_COLLAPSE_RETRIES = 3;
 function useMarkedUnread(id, active, marked2, actions) {
   (0, import_react47.useEffect)(() => {
@@ -56816,7 +56893,7 @@ function useListGlide(listRef, layout, key) {
   }, [layout, key]);
 }
 function LeftColumn({ columnRef, mode, width, onGrip, leaving, children }) {
-  return (0, import_react_dom10.createPortal)((0, import_react47.createElement)(
+  return (0, import_react_dom11.createPortal)((0, import_react47.createElement)(
     "div",
     { ref: columnRef, className: "bt-leftcol", "data-left": mode, "data-leaving": leaving || void 0, "aria-hidden": leaving || void 0, style: { width: `${width}px` } },
     children,
@@ -56828,7 +56905,7 @@ function TitleToggle({ hidden, mode, onToggle }) {
   const titlebar = document.documentElement.hasAttribute("data-windows-titlebar");
   if (!titlebar && !hidden) return null;
   const label = t(hidden ? "Expand sidebar" : "Collapse sidebar");
-  return (0, import_react_dom10.createPortal)((0, import_react47.createElement)("button", {
+  return (0, import_react_dom11.createPortal)((0, import_react47.createElement)("button", {
     type: "button",
     className: titlebar ? "bt-title-toggle" : "bt-round bt-title-toggle",
     "data-left": mode,
@@ -57488,7 +57565,7 @@ function UpdateButton({ useUpdate, actions }) {
       "aria-expanded": open,
       onClick: toggle
     }, (0, import_react47.createElement)(CloudDownloadIcon, { done: phase === "installed" || phase === "updated" }), phase === "failed" || dshPhase === "failed" ? (0, import_react47.createElement)("span", { className: "bt-update-dot", "aria-hidden": true }) : null),
-    shown && box ? (0, import_react_dom10.createPortal)((0, import_react47.createElement)(
+    shown && box ? (0, import_react_dom11.createPortal)((0, import_react47.createElement)(
       "div",
       { className: "bt-update-pop", role: "dialog", "aria-label": update?.available || phase !== "idle" ? t("DS Bot update") : t("DSH update"), style: box, "data-leaving": leaving || void 0 },
       update?.available || phase !== "idle" ? (0, import_react47.createElement)(
@@ -57663,7 +57740,7 @@ function AccountLauncher({ seat = true, settingsOpen, actions }) {
       { ref: button, type: "button", className: "bt-account", "aria-label": t("Account"), "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle },
       (0, import_react47.createElement)("span", { className: "bt-you", "aria-hidden": true }, (0, import_react47.createElement)(GearIcon))
     ),
-    open && box ? (0, import_react_dom10.createPortal)((0, import_react47.createElement)(
+    open && box ? (0, import_react_dom11.createPortal)((0, import_react47.createElement)(
       "div",
       { ref: menuRef, className: "bt-menu bt-menu-up bt-account-menu", role: "menu", "aria-label": t("Account"), style: box },
       confirm !== null ? (0, import_react47.createElement)(
@@ -58696,7 +58773,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
 
 // src/client/settings-preferences.js
 var import_react50 = require("react");
-var import_react_dom11 = require("react-dom");
+var import_react_dom12 = require("react-dom");
 var PREFERENCE_ITEMS = /* @__PURE__ */ new Set(["language", "transcript-view", "link-opening", "composer-enter", "performance-usage", "permission"]);
 var CHAT_CHOICES = {
   transcriptView: ["compact", "standard", "detailed", "verbose"],
@@ -58760,7 +58837,7 @@ function PreferenceSelect({ label, value, options, disabled, pick: pick2 }) {
         }
       }
     }, selected?.label ?? (options.length === 0 ? t("Loading…") : value ?? "")),
-    menu.shownPlace ? (0, import_react_dom11.createPortal)((0, import_react50.createElement)("div", {
+    menu.shownPlace ? (0, import_react_dom12.createPortal)((0, import_react50.createElement)("div", {
       ref: menu.menu,
       role: "menu",
       "aria-label": label,
@@ -62624,7 +62701,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
 
 // src/client/permission-picker.js
 var import_react59 = require("react");
-var import_react_dom12 = require("react-dom");
+var import_react_dom13 = require("react-dom");
 var LABELS2 = {
   "read-only": "Read only",
   "workspace-write": "Workspace",
@@ -62769,7 +62846,7 @@ function PermissionPicker({ catalog, saved, onPick, repick = false, wide = false
       ),
       (0, import_react59.createElement)(Caret)
     ),
-    shownPlace && portalTarget ? (0, import_react_dom12.createPortal)((0, import_react59.createElement)("div", {
+    shownPlace && portalTarget ? (0, import_react_dom13.createPortal)((0, import_react59.createElement)("div", {
       ref: menu,
       className: `bt-menu bt-model-menu bt-perm-menu${shownPlace.bottom !== void 0 ? " bt-menu-up" : ""}`,
       role: "menu",
@@ -64785,7 +64862,7 @@ var stringToBytes = qrcode.stringToBytes;
 
 // src/client/im-page.js
 var import_react61 = require("react");
-var import_react_dom13 = require("react-dom");
+var import_react_dom14 = require("react-dom");
 var BRAND = { telegram: "telegram", weixin: "wechat", qq: "qq", discord: "discord", slack: "slack" };
 var MONO = { feishu: "飞", dingtalk: "钉", wecom: "企" };
 var GUIDES = {
@@ -64874,7 +64951,7 @@ function TargetMenu({ value, roster, rooms = false, label, onPick, disabled = fa
       (0, import_react61.createElement)("span", { className: "bt-model-name" }, bot?.name ?? room2?.name ?? t("Not bound")),
       (0, import_react61.createElement)(Caret)
     ),
-    shownPlace ? (0, import_react_dom13.createPortal)((0, import_react61.createElement)(
+    shownPlace ? (0, import_react_dom14.createPortal)((0, import_react61.createElement)(
       "div",
       { ref: menu, className: `bt-menu bt-model-menu bt-im-menu${shownPlace.bottom !== void 0 ? " bt-menu-up" : ""}`, role: "menu", "aria-label": label, style: shownPlace, "data-leaving": leaving || void 0 },
       rooms ? (0, import_react61.createElement)("button", { type: "button", role: "menuitemradio", "aria-checked": !bot && !room2, onClick: () => pick2(null) }, (0, import_react61.createElement)("span", { className: "bt-menu-label" }, t("Not bound")), (0, import_react61.createElement)(Tick2, { on: !bot && !room2 })) : null,
@@ -74831,7 +74908,7 @@ function createSessionStatusSource(ctx) {
 
 // src/client/settings-shell.js
 var import_react82 = require("react");
-var import_react_dom14 = require("react-dom");
+var import_react_dom15 = require("react-dom");
 var SETTINGS_CHILDREN = {
   "settings.launcher": { kind: "single", scope: "root" },
   "settings.trigger": { kind: "single", scope: "root" },
@@ -75111,7 +75188,7 @@ function SettingsShell(props) {
       reset: `${kept.page}:${kept.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom14.createPortal)((0, import_react82.createElement)(SettingsDialog, {
+    }, (0, import_react_dom15.createPortal)((0, import_react82.createElement)(SettingsDialog, {
       page: kept.page,
       id: kept.id,
       roster,
@@ -75127,7 +75204,7 @@ function SettingsShell(props) {
       reset: `${rnKept.mode ?? "manual"}:${rnKept.current ?? roster.releaseNotes?.current ?? ""}`,
       onDismiss: () => actions.closeReleaseNotes?.(),
       actions
-    }, (0, import_react_dom14.createPortal)((0, import_react82.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom15.createPortal)((0, import_react82.createElement)(ReleaseNotesDialog, {
       mode: rnKept.mode ?? "manual",
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
@@ -75569,7 +75646,7 @@ function installFrameWatch(frame3) {
 
 // src/client/header.js
 var import_react83 = require("react");
-var import_react_dom15 = require("react-dom");
+var import_react_dom16 = require("react-dom");
 var GoArrow = () => (0, import_react83.createElement)("svg", { width: 14, height: 14, viewBox: "-12 -12 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, (0, import_react83.createElement)("path", { d: "M-7 0H7M2 -5L7 0L2 5" }));
 var MEMORY_NOTICE_MS = 3200;
 var noNews = (select) => select({});
@@ -75910,7 +75987,7 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
     const scroller = document.querySelector("[data-bt-scroll]");
     if (scroller) newDividerIn(scroller)?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
-  return (0, import_react_dom15.createPortal)(
+  return (0, import_react_dom16.createPortal)(
     (0, import_react83.createElement)(
       import_react83.Fragment,
       null,
@@ -76141,7 +76218,7 @@ function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
 
 // src/client/composer.js
 var import_react84 = require("react");
-var import_react_dom16 = require("react-dom");
+var import_react_dom17 = require("react-dom");
 var speechApi = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
 var keepComposerFocus = (event) => event.preventDefault();
 var WORD_EDGE = /[\p{L}\p{N}]/u;
@@ -76564,7 +76641,7 @@ function ComposerPlus({ sessionId, inputActions, useInput, useRoster, useWork, a
       onMouseDown: keepComposerFocus,
       onClick: toggle
     }, (0, import_react84.createElement)(PlusIcon)),
-    shown ? (0, import_react_dom16.createPortal)((0, import_react84.createElement)(
+    shown ? (0, import_react_dom17.createPortal)((0, import_react84.createElement)(
       "div",
       {
         ref: menu,
@@ -80078,7 +80155,8 @@ function MemberRow({ member, entry, room: room2, roster, actions, fresh }) {
 function GroupOverview({ room: room2, roster, actions, usage, useWork, useComputer, openSettings }) {
   const members = room2.members.map((id) => roster.byId[id]).filter(Boolean);
   const { entries: entries2 } = useMemberWork(room2, useWork, useComputer);
-  const isFresh = useFreshParts(members.map((member) => memberPlace(member.id, room2.id)), entries2.map((entry) => `${entry.id}:${entry.state}`).join("|"), actions);
+  const tick = `${entries2.map((entry) => `${entry.id}:${entry.state}`).join("|")}|${(room2.parts ?? []).join(",")}`;
+  const isFresh = useFreshParts(members.map((member) => memberPlace(member.id, room2.id)), tick, actions);
   return [
     room2.notice ? (0, import_react96.createElement)(About, { key: "notice", title: "Notice", text: room2.notice }) : (0, import_react96.createElement)("button", { key: "notice", type: "button", className: "bt-more", onClick: openSettings }, t("Add a notice in group settings")),
     (0, import_react96.createElement)(GroupTodos, { key: "todos", room: room2, actions }),
@@ -80357,7 +80435,7 @@ function rectsOverlap(a, b2) {
 
 // src/client/browser-pane.js
 var import_react97 = require("react");
-var import_react_dom17 = require("react-dom");
+var import_react_dom18 = require("react-dom");
 var PANEL_LINGER_MS = 300;
 var WIDTH_KEY = STORAGE.browserWidth;
 var DEFAULT_WIDTH = 520;
@@ -81388,7 +81466,7 @@ function BotPanel({ pane, leaving, room: room2, overlay, roster, actions, useSes
     leaving || overlay ? null : (0, import_react97.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the
     // pages underneath (the chat, the guest) see no pointer.
-    dragging ? (0, import_react_dom17.createPortal)((0, import_react97.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
+    dragging ? (0, import_react_dom18.createPortal)((0, import_react97.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
     hasStrip ? (0, import_react97.createElement)(PanelStrip, {
       bot,
       roomSubject,
@@ -81805,7 +81883,7 @@ var OPENING_CSS = `
 
 // src/client/overlays.js
 var import_react99 = require("react");
-var import_react_dom18 = require("react-dom");
+var import_react_dom19 = require("react-dom");
 var DIALOG_EXIT_MS2 = 160;
 var MENU_EXIT_MS4 = 120;
 var useDefaultFrame = () => ({ viewport: typeof window === "undefined" ? 0 : window.innerWidth, sidebarWidth: FALLBACK_SIDEBAR_WIDTH, collapsedWidth: 0 });
@@ -81972,7 +82050,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     opening ? (0, import_react99.createElement)(
       OverlayBoundary,
       { name: "opening", reset: opening.id, notify: false },
-      (0, import_react_dom18.createPortal)((0, import_react99.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
+      (0, import_react_dom19.createPortal)((0, import_react99.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
     ) : null,
     pane ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "panel",
@@ -81981,43 +82059,43 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id}:${pane.view}:${pane.tab ?? ""}:${pane.side ?? ""}:${pane.task?.botId ?? ""}:${pane.task?.taskId ?? ""}:${workspace?.active ?? ""}`,
       onDismiss: () => actions.closePanel?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(BotPanel, { pane, leaving: shown === null, room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(BotPanel, { pane, leaving: shown === null, room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace }), document.body)) : null,
     ui.newChat ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "new-chat",
       reset: `${ui.newChat}:${ui.newChatSection ?? ""}`,
       onDismiss: () => (actions.closeNewChat ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
     ui.inbox === true && !ui.newChat ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "inbox",
       reset: "inbox",
       onDismiss: () => actions.closeInbox?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(InboxPane, { paneLeft: layout.column, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(InboxPane, { paneLeft: layout.column, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
     ui.palette ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "palette",
       reset: paletteToken,
       onDismiss: () => actions.closePalette?.(paletteToken),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
     ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "group-search",
       reset: groupSearchToken,
       onDismiss: () => actions.closeGroupSearch?.(groupSearchToken),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
     ui.exchange ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "exchange",
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions, useWork }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions, useWork }), document.body)) : null,
     ui.voice ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "voice",
       reset: ui.voice,
       onDismiss: () => actions.closeVoice?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
     menu ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "menu",
       active: !menuLeaving,
@@ -82025,7 +82103,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`,
       onDismiss: () => actions.closeMenu?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
     settings ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "settings",
       active: !settingsLeaving,
@@ -82033,7 +82111,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${settings.page}:${settings.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
     owner ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "memory",
       active: !memoryLeaving,
@@ -82041,14 +82119,14 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
     noticeOpen ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "telemetry-notice",
       active: !noticeLeaving,
       notify: false,
       onDismiss: () => setNoticeDismissed(true),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
     releaseNotesOpen ? (0, import_react99.createElement)(OverlayBoundary, {
       name: "release-notes",
       active: !releaseNotesLeaving,
@@ -82056,7 +82134,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${releaseNotesOpen.mode ?? "manual"}:${releaseNotesOpen.current ?? rnCurrent ?? ""}`,
       onDismiss: closeReleaseNotes,
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react99.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom19.createPortal)((0, import_react99.createElement)(ReleaseNotesDialog, {
       mode: releaseNotesOpen.mode ?? "manual",
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,

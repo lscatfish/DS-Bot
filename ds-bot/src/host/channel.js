@@ -885,7 +885,7 @@ export function install(rt) {
           if (!room.members.includes(botId)) return fail('Not a member of that group', 'bot/invalid')
           const member = room.sessions?.[botId]
           if (typeof member !== 'string' || member === '') return fail('This Bot has no session in this group yet', 'bot/invalid')
-          return ok(await rt.newPart(member))
+          return ok(await rt.newPart(member, { blank: body.blank === true }))
         }
         // Whether each conversation is already new, so that "New session" rests instead of
         // refusing. `{ botId, roomId }` names a member's conversation in a group; otherwise

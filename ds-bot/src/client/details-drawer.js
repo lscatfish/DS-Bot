@@ -254,8 +254,11 @@ function MemberRow({ member, entry, room, roster, actions, fresh }) {
 function GroupOverview({ room, roster, actions, usage, useWork, useComputer, openSettings }) {
   const members = room.members.map(id => roster.byId[id]).filter(Boolean)
   const { entries } = useMemberWork(room, useWork, useComputer)
-  // A member's conversation is new until a turn of its own ran, so the reads follow who works here.
-  const isFresh = useFreshParts(members.map(member => memberPlace(member.id, room.id)), entries.map(entry => `${entry.id}:${entry.state}`).join('|'), actions)
+  // A member's conversation is new until a turn of its own ran, so the reads follow who
+  // works here, and the group's parts, which change when a conversation moves on. A blank
+  // move runs no turn of its own, so the parts are what tells the buttons to rest.
+  const tick = `${entries.map(entry => `${entry.id}:${entry.state}`).join('|')}|${(room.parts ?? []).join(',')}`
+  const isFresh = useFreshParts(members.map(member => memberPlace(member.id, room.id)), tick, actions)
   return [
     room.notice
       ? h(About, { key: 'notice', title: 'Notice', text: room.notice })
