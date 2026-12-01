@@ -476,7 +476,10 @@ export function install(rt) {
         ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
         executionKind: executionKindOf(calleeBotId),
         workspaceDir: workspaceDir ?? calleeBot?.workDir ?? rt.teamFolder?.(),
-        workspaceMode: workspaceMode ?? ((workspaceDir ?? calleeBot?.workDir ?? rt.teamFolder?.()) ? 'write' : 'isolated'),
+        // A delegation between Bots takes no folder lock: the Bots of a team share a
+        // folder and work in it at the same time. The lock is for background tasks that
+        // write a folder, two of which never run in the same one at once.
+        workspaceMode: workspaceMode ?? 'isolated',
         meta: {
           ...(meta ?? {}),
           callerBotId,

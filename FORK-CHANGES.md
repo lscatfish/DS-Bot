@@ -13,7 +13,7 @@
 | `fork` | 上游的 `main` 加上我们的改动（也是 GitHub 上的默认分支） | 所有改动都在这里；功能分支从它分出来，做完合回来 |
 | `feat/*`、`fix/*` | 从 `fork` 分出来的单个功能 | 合回 `fork` 后删除 |
 
-首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）；`v0.4.3-fork.1` 起基于上游 v0.4.3（`5a9dc8d3`），当前就是这一版。对应的 DSH 版本：0.2.2-rc.5。
+首个版本是 `v0.4.2-fork.1`，基于上游 `main` 的 v0.4.2（`4a31316b`）；`v0.4.3-fork.1` 起基于上游 v0.4.3（`5a9dc8d3`），当前是 `v0.4.3-fork.2`。对应的 DSH 版本：0.2.2-rc.5。
 
 与上游设计文档的出入：上游在 `docs/vision.md` 第 1 条和 `docs/plans/2026-10-09-context-and-memory.md` 里写明“不提供手动新会话入口”，并在 v0.3.10 删除了相关界面和接口（上游 PR #2039、#2042；同类请求 Issue #2040 被以 won't do 关闭）。本 fork 有意恢复并扩展了这部分，上游文档保持原样，没有改。
 
@@ -110,6 +110,16 @@
 - Bot 自己的 `task_send` 工具同样可以给已结束的任务发“继续”。
 - 两种情况不续：上一次的报告还没被主聊天读到；任务的会话已经在清理（被淘汰）。
 
+## 功能八：Bot 之间的派工不排队
+
+背景：上游 0.4.3 换了新的协调库，加了“同一个文件夹同时只跑一个会写它的工作”的锁；同时把 Bot 之间的每次派工都记成“写”模式，目录取接活 Bot 的工作目录，没有就用团队目录。于是一个目录里的派工只能一个一个来：前一个不停，后一个不启动，界面上看就是活派不出去、必须中止一个才能启动下一个。0.4.2 没有这把锁。
+
+现在的行为（`0.4.3-fork.2` 起）：
+
+- Bot 之间的派工（`delegate_work`、`send` 这类）记成 `isolated`，不占文件夹锁，同一个目录里的几个 Bot 同时干活。
+- 锁只留给明确指定了工作目录的后台任务（`task_start` 那类）：同一个目录里的两个后台任务仍然不同时跑，这是上游原本的用意。
+- `coordination-db.js` 里的锁本身没动，上游对它的测试照旧。
+
 ## 改了哪些文件
 
 ### 宿主侧（`ds-bot/src/host/`）
@@ -121,6 +131,7 @@
 | `jobs.js` | `fork.4` 起：`job-list`/`job-read`/`job-kill` 通过 `ownerOf` 找 job 所属的那一段（当前段或早先留下的段），不再只认当前会话 |
 | `channel.js` | `new-part` 端点增加 `manual: true` 模式（支持 `blank`、`roomId`，群成员也可以带 `blank`）；不带 `manual` 时仍是原来的溢出恢复；新增 `compact-now` 端点；`fork.4` 起新增 `fresh-parts` 端点（给按钮判灰，返回每个会话是不是已经是新的） |
 | `bot-tasks.js` | 新增 `resumeTask(bot, task)`；`deliverToTask` 遇到已结束的任务先调用它再投递；`task_send` 工具不再拒绝已结束的任务；`fork.4` 起 `stopTask` 和任务回合结束的判断把早先段里的 job 也算上 |
+| `handoffs.js` | `0.4.3-fork.2` 起：`createCall` 里 Bot 之间派工的 `workspaceMode` 默认从 `write` 改成 `isolated`（不占文件夹锁，见功能八） |
 | `../shared/remote-endpoints.js` | `compact-now`、`fresh-parts` 加入 `TEAM_ENDPOINTS`（每个端点都必须归类，否则 `test/phone.test.js` 失败；没归类的端点在配对手机上会被拒绝） |
 
 ### 客户端（`ds-bot/src/client/`）
@@ -147,6 +158,7 @@
 | `member-status.test.js` | 新增“全部开新会话”：每个成员都发起，在干活的和本来就是新的分别计数；`fork.4` 起补“全都会话都是新的时按钮置灰”；`0.4.3-fork.1` 起补成员行的分裂按钮、空白那一项，以及置灰时按钮和 ▾ 一起灰 |
 | `jobs.test.js` | `fork.4` 起新增：`job-list`/`job-read`/`job-kill` 能读到会话早先段里的 job |
 | `bot-tasks.test.js` | 新增“续跑已结束的任务”的用例 |
+| `bot-call-return.test.js` | `0.4.3-fork.2` 起新增：同一个工作目录的两个 Bot，两次派工同时到达，第二个不等第一个结束 |
 | `parallel-parts.test.js` | 改写两条：旧端点仍不存在；`new-part`、`compact-now` 把什么交给宿主（群成员的 `blank` 也在内） |
 | `right-panel.test.js` | 改写一条：每个 Bot 都显示「上下文」栏，没有 Sessions 列表 |
 | `bot-agent-preset.test.js`、`local-agents.test.js` | 删掉“`rt.newPart` 必须不存在”的过时断言 |
@@ -180,6 +192,7 @@
 9. **上游可能再次删掉相关代码或测试**。合并后跑一遍和改动相关的测试（见下），看 `manual-parts.test.js`、`member-status.test.js` 和 `bot-tasks.test.js` 里新增的用例是否还通过。
 10. **`ds-bot/package.json` 和 `package-lock.json` 的 `version`**。上游每次发版都会改这一行，我们也改了。冲突时按下面“安装和更新”里的约定，写成新的 fork 版本号。
 11. **`test/phone.test.js` 会扫 `channel.js` 里的每个端点**，没在 `remote-endpoints.js` 里归类的就失败（`fork.4` 的 `fresh-parts` 就是这样漏掉的，到 `0.4.3-fork.1` 才补上）。以后加端点，两处一起改。
+12. **`ds-bot/src/host/handoffs.js` 的 `createCall`**：`workspaceMode: workspaceMode ?? 'isolated'` 这一行要还在（见功能八）。上游若把派工的 `workspaceMode` 改回按目录推算 `write`，同一个目录里的派工又会排队；`bot-call-return.test.js` 里“share a working folder”那条会失败。
 
 验证命令（在 `ds-bot/` 下运行）：
 
@@ -193,7 +206,7 @@ npm run lint
 
 ## 安装和更新
 
-- 安装：`github:lscatfish/DS-Bot#v0.4.3-fork.1&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填这一个地址；或用 `dsh plugin --profile <profile> add <同样的地址>`。卸载和重装只动 profile 里的插件包，不动 `~/.dsh/bot/` 和 `~/.dsh/sessions/` 里的数据。
+- 安装：`github:lscatfish/DS-Bot#v0.4.3-fork.2&path:/ds-bot`。在 DSH Desktop 的 Settings → Plugins → Add 里填这一个地址；或用 `dsh plugin --profile <profile> add <同样的地址>`。卸载和重装只动 profile 里的插件包，不动 `~/.dsh/bot/` 和 `~/.dsh/sessions/` 里的数据。
 - `#` 后面要用版本标签，不要用分支名。DS Bot 的更新检查只认版本号形式的引用，用分支名装上后永远不会检查更新。
 - 版本号的约定：`<上游版本>-fork.N`。写在 `ds-bot/package.json` 的 `version` 和 `package-lock.json` 的两处，Release 的标签同名（前面加 `v`），并且不勾选 pre-release（GitHub 的 `releases/latest` 不返回预发布）。这样应用内的更新提示在 fork 自己的版本之间能用：`0.4.2-fork.1` 到 `0.4.2-fork.2`，合并上游 0.4.3 之后是 `0.4.3-fork.1`。
 - 应用内的更新提示只认安装来源：从我们自己的仓库装的，查的是我们仓库的 Release，上游发新版不会覆盖。要同步上游的新功能，走上面“合并上游更新”的路子，再发一个新的 Release。

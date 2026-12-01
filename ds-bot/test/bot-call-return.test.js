@@ -1278,3 +1278,25 @@ test('STEER_CUT during a private reply turn preserves userInput, ordinary user t
   assert.match(fromReflessLate, /^Delegated work #W4/)
   emit('a', 'turn/end', { turn: 5, reason: { kind: 'completed' } })
 })
+
+test('two delegations to Bots that share a working folder both start, the second while the first still runs', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'ds-bot-shared-folder-'))
+  const seed = team()
+  seed.bots.b.workDir = folder
+  seed.bots.c.workDir = folder
+  const { rt, agentOf, stop } = await start(seed)
+  t.after(async () => { await stop(); rmSync(folder, { recursive: true, force: true, maxRetries: 5 }) })
+
+  for (const [id, callee] of [['w-shared-1', 'b'], ['w-shared-2', 'c']]) {
+    rt.openCall({
+      workId: id,
+      callerBotId: 'a',
+      calleeBotId: callee,
+      title: `Work ${id}`,
+      initialMessage: { dedupKey: `call:${id}:request`, payload: { role: 'request', text: 'go', exchangeId: id } },
+    })
+    await rt.kickScheduler({ workId: id, throwOnError: true })
+  }
+  assert.ok(agentOf('b').calls.some(([, m]) => m.source?.exchangeId === 'w-shared-1'), 'the first delegation reached its Bot')
+  assert.ok(agentOf('c').calls.some(([, m]) => m.source?.exchangeId === 'w-shared-2'), 'the second one reached its Bot while the first still runs')
+})
