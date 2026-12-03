@@ -1952,7 +1952,6 @@ export const FR = {
   'This Bot has no session in this group yet': 'Ce Bot n’a pas encore de session dans ce groupe',
   'Start a new session for {name} in this group': 'Démarrer une nouvelle session pour {name} dans ce groupe',
   'Started': 'Démarrée',
-  '{name} is working': '{name} travaille',
   "This conversation is already new: nothing has arrived in it since it started": "Cette conversation est déjà nouvelle : rien n’y est arrivé depuis son début",
   'New session for all': 'Nouvelle session pour tous',
   'Start a new session in this group for every member': 'Démarrer une nouvelle session dans ce groupe pour chaque membre',

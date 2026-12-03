@@ -507,7 +507,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
 
   // Honest execution boundaries for the coordination scheduler (`dsh-adapter.js`):
   // local CLIs own their internal tool loop, cannot be mid-turn forked to background,
-  // serialize per CLI session, and require exclusive workspace access unless isolated.
+  // and serialize per CLI session.
   const localAgentCapability = (botOrId) => {
     const bot = typeof botOrId === 'string'
       ? (rt.botOf?.(botOrId) ?? rt.botOf?.(rt.selfOf?.(botOrId)))
@@ -523,7 +523,6 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
         supportsSteer: true,
         serialPerSession: false,
         allowForkHandoff: true,
-        exclusiveWorkspace: false,
         cwdPerProcess: false,
       }
     }
@@ -543,7 +542,6 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
       supportsSteer,
       serialPerSession: true,
       allowForkHandoff: false,
-      exclusiveWorkspace: true,
       cwdPerProcess: spec?.cwdPerProcess === true,
     }
   }

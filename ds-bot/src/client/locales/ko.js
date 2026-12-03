@@ -1983,7 +1983,6 @@ export const KO = {
   'This Bot has no session in this group yet': '이 봇은 아직 이 그룹에 세션이 없습니다',
   'Start a new session for {name} in this group': '이 그룹에서 {name}의 새 세션 시작',
   'Started': '시작됨',
-  '{name} is working': '{name}이(가) 작업 중입니다',
   'This conversation is already new: nothing has arrived in it since it started': '이 대화는 이미 새 세션입니다. 시작된 이후 새 메시지가 도착하지 않았습니다',
   'New session for all': '전체 새 세션',
   'Start a new session in this group for every member': '이 그룹의 모든 멤버에 대해 새 세션 시작',

@@ -52,7 +52,6 @@ export const WAIT_STATUSES = Object.freeze(['open', 'resolved', 'cancelled'])
 export const PRIORITIES = Object.freeze(['foreground', 'interactive', 'background'])
 export const PRIORITY_RANK = Object.freeze({ foreground: 0, interactive: 1, background: 2 })
 export const VISIBILITIES = Object.freeze(['private', 'direct', 'room'])
-export const WORKSPACE_MODES = Object.freeze(['read', 'write', 'isolated'])
 export const EXECUTION_KINDS = Object.freeze(['dsh', 'local_cli'])
 
 const DEFAULT_STAGNATION_THRESHOLD = 3
@@ -87,8 +86,7 @@ const oneOf = (value, allowed, field) => {
 }
 const rankOf = priority => PRIORITY_RANK[oneOf(priority, PRIORITIES, 'priority')]
 
-// Canonicalizes a workspace path so equivalent paths (relative segments, trailing slashes,
-// symlinks like `/var` vs `/private/var` on macOS) serialize on the same write lock key.
+// Keep persisted workspace paths stable across relative segments, trailing slashes and symlinks.
 export function canonicalizeWorkspaceDir(dir) {
   if (typeof dir !== 'string') return null
   const trimmed = dir.trim()
@@ -141,7 +139,6 @@ function mapWork(row) {
     sessionId: row.session_id,
     executionKind: row.execution_kind,
     workspaceDir: row.workspace_dir,
-    workspaceMode: row.workspace_mode,
     lastDeliveredSeq: row.last_delivered_seq,
     lastConsumedSeq: row.last_consumed_seq,
     activeDeliveryKey: row.active_delivery_key,
@@ -766,9 +763,9 @@ export function openCoordinationDb({
         work_id, work_ref, bot_id, kind, logical_address, status, priority, revision,
         root_work_id, parent_work_id, room_id, title, origin_kind, im_origin_json,
         api_run_id, api_idempotency_key, api_meta_json, visibility, privacy_scoped,
-        session_id, execution_kind, workspace_dir, workspace_mode,
+        session_id, execution_kind, workspace_dir,
         meta_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     rebindSession: db.prepare(`
       UPDATE works
@@ -845,15 +842,6 @@ export function openCoordinationDb({
     listReadyBot: db.prepare('SELECT * FROM ready WHERE bot_id = ? ORDER BY priority_rank ASC, enqueued_at ASC, work_id ASC LIMIT ?'),
     listReadyAllUnbounded: db.prepare('SELECT * FROM ready ORDER BY priority_rank ASC, enqueued_at ASC, work_id ASC'),
     listReadyBotUnbounded: db.prepare('SELECT * FROM ready WHERE bot_id = ? ORDER BY priority_rank ASC, enqueued_at ASC, work_id ASC'),
-    hasWorkspaceWriteConflict: db.prepare(`
-      SELECT work_id FROM works
-      WHERE status = 'running'
-        AND kind <> 'foreground'
-        AND workspace_mode = 'write'
-        AND workspace_dir = ?
-        AND work_id <> ?
-      LIMIT 1
-    `),
     countOpenRequiredWaits: db.prepare("SELECT COUNT(*) AS n FROM waits WHERE work_id = ? AND status = 'open' AND required = 1"),
     // Counts only required waits whose target can still progress on its own:
     // dead/missing targets and held (`paused`/`needs_verification`/`stopping`) call children
@@ -1158,7 +1146,6 @@ export function openCoordinationDb({
         toSql(sessionId),
         oneOf(executionKind, EXECUTION_KINDS, 'executionKind'),
         canonicalizeWorkspaceDir(workspaceDir),
-        'write',
         toJson(meta),
         ts,
         ts,
@@ -1189,14 +1176,12 @@ export function openCoordinationDb({
     sessionId,
     executionKind = 'dsh',
     workspaceDir,
-    workspaceMode = 'write',
     meta,
   }) {
     nonEmptyString(botId, 'botId')
     oneOf(kind, WORK_KINDS, 'kind')
     oneOf(status, WORK_STATUSES, 'status')
     oneOf(executionKind, EXECUTION_KINDS, 'executionKind')
-    oneOf(workspaceMode, WORKSPACE_MODES, 'workspaceMode')
     const resolvedPriority = priority ?? (kind === 'foreground' ? 'foreground' : 'background')
     oneOf(resolvedPriority, PRIORITIES, 'priority')
     const resolvedVisibility = visibility ?? (privacyScoped ? 'private' : (roomId ? 'room' : 'direct'))
@@ -1267,7 +1252,6 @@ export function openCoordinationDb({
         toSql(sessionId),
         executionKind,
         canonicalizeWorkspaceDir(workspaceDir),
-        workspaceMode,
         toJson(meta),
         ts,
         ts,
@@ -1879,7 +1863,6 @@ export function openCoordinationDb({
     botId,
     workId,
     owner,
-    respectWorkspaceLock = false,
     excludeWorkIds,
     excludeSessionIds,
   } = {}) {
@@ -1904,11 +1887,6 @@ export function openCoordinationDb({
           continue
         }
         if (excludedSessions && work.kind !== 'foreground' && work.session_id && excludedSessions.has(work.session_id)) continue
-        // Foreground chat is never blocked by background writable tasks on the same folder.
-        if (respectWorkspaceLock && work.kind !== 'foreground' && work.workspace_mode === 'write' && work.workspace_dir) {
-          const conflict = stmt.hasWorkspaceWriteConflict.get(work.workspace_dir, work.work_id)
-          if (conflict) continue
-        }
 
         const ts = now()
         const claimToken = `clm_${idGenerator()}`

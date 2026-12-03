@@ -938,7 +938,6 @@ export function install(rt) {
     imOrigin,
     priority = 'interactive',
     workspaceDir,
-    workspaceMode,
     initialMessage,
     meta,
     sessionId,
@@ -1068,10 +1067,6 @@ export function install(rt) {
         ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
         executionKind: executionKindOf(calleeBotId),
         workspaceDir: workspaceDir ?? calleeBot?.workDir ?? rt.teamFolder?.(),
-        // A delegation between Bots takes no folder lock: the Bots of a team share a
-        // folder and work in it at the same time. The lock is for background tasks that
-        // write a folder, two of which never run in the same one at once.
-        workspaceMode: workspaceMode ?? 'isolated',
         meta: {
           ...(meta ?? {}),
           ...(deferSessionBind ? { pendingSessionBind: true } : {}),

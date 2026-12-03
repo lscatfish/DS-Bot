@@ -502,7 +502,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
       readOnly: () => undefined,
       warn: () => {},
       resolveAgent: async id => ctx.get('agents').get(id),
-      localAgentCapability: () => ({ isLocalAgent: false, supportsSteer: true, serialPerSession: false, exclusiveWorkspace: false }),
+      localAgentCapability: () => ({ isLocalAgent: false, supportsSteer: true, serialPerSession: false }),
     }
     installCoordDb(rt)
     installAdapter(rt)
@@ -554,7 +554,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     ctx.dispose()
   })
 
-  it('kickScheduler avoids CLI livelock and merges concurrent workId kicks without dropping later targets', async () => {
+  it('kickScheduler runs same-folder CLI work concurrently and merges concurrent workId kicks without dropping later targets', async () => {
     const home = makeHome()
     const cliAgent1 = makeFakeAgent('sess-cli-1')
     const cliAgent2 = makeFakeAgent('sess-cli-2')
@@ -580,14 +580,14 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
         return ctx.get('agents').get(id)
       },
       localAgentCapability: (botId) => (botId === 'botCli'
-        ? { isLocalAgent: true, supportsSteer: false, serialPerSession: true, exclusiveWorkspace: true }
-        : { isLocalAgent: false, supportsSteer: true, serialPerSession: false, exclusiveWorkspace: false }),
+        ? { isLocalAgent: true, supportsSteer: false, serialPerSession: true }
+        : { isLocalAgent: false, supportsSteer: true, serialPerSession: false }),
     }
     installCoordDb(rt)
     installAdapter(rt)
 
-    const { work: wCli1 } = rt.coordDb.createWork({ botId: 'botCli', kind: 'task', sessionId: 'sess-cli-1', workspaceDir: '/repo', workspaceMode: 'read' })
-    const { work: wCli2 } = rt.coordDb.createWork({ botId: 'botCli', kind: 'task', sessionId: 'sess-cli-2', workspaceDir: '/repo', workspaceMode: 'read' })
+    const { work: wCli1 } = rt.coordDb.createWork({ botId: 'botCli', kind: 'task', sessionId: 'sess-cli-1', workspaceDir: '/repo' })
+    const { work: wCli2 } = rt.coordDb.createWork({ botId: 'botCli', kind: 'task', sessionId: 'sess-cli-2', workspaceDir: '/repo' })
     const { work: wOther } = rt.coordDb.createWork({ botId: 'botOther', kind: 'task', sessionId: 'sess-other', workspaceDir: '/other' })
     rt.coordDb.receiveMessage({ workId: wCli1.workId, kind: 'request', bodyPreview: 'CLI task 1', wake: true })
     rt.coordDb.receiveMessage({ workId: wCli2.workId, kind: 'request', bodyPreview: 'CLI task 2', wake: true })
@@ -599,11 +599,10 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     resolveSlowFirst()
     await Promise.all([p1, p2])
 
-    // wCli1 dispatched, wCli2 deferred due to exclusiveWorkspace (not livelocked), wOther dispatched immediately!
     assert.equal(cliAgent1.followups.length, 1)
-    assert.equal(cliAgent2.followups.length, 0)
+    assert.equal(cliAgent2.followups.length, 1)
     assert.equal(otherAgent.followups.length, 1)
-    assert.equal(rt.coordDb.getWork(wCli2.workId).status, 'queued')
+    assert.equal(rt.coordDb.getWork(wCli2.workId).status, 'running')
     ctx.dispose()
   })
 

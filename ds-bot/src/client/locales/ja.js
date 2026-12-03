@@ -1952,7 +1952,6 @@ export const JA = {
   'This Bot has no session in this group yet': 'この Bot はまだこのグループにセッションがありません',
   'Start a new session for {name} in this group': 'このグループで {name} の新しいセッションを開始',
   'Started': '開始しました',
-  '{name} is working': '{name} は作業中です',
   'This conversation is already new: nothing has arrived in it since it started': 'この会話はすでに新しいものです。始まってから何も届いていません',
   'New session for all': '全メンバーの新しいセッション',
   'Start a new session in this group for every member': 'このグループの全メンバーの会話を新しいセッションにする',

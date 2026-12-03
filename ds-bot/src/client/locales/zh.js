@@ -2057,7 +2057,6 @@ export const ZH = {
   'This Bot has no session in this group yet': '这个 Bot 在本群还没有会话',
   'Start a new session for {name} in this group': '为 {name} 在本群开始新会话',
   'Started': '已开始',
-  '{name} is working': '{name} 正在工作',
   'This conversation is already new: nothing has arrived in it since it started': '这段会话已经是新的：开出来以后还没有新消息进来',
   'New session for all': '全部开新会话',
   'Start a new session in this group for every member': '给本群每个成员的会话都换新的一段',

@@ -236,7 +236,7 @@ async function bootRealEnv(home, { bots = {}, llmHandler, registerTools, onTurnE
 }
 
 describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8)', () => {
-  it('Scenario 2: foreground fast-path bypasses background workspace lock, shared canonical writable dir (including symlinks) serializes write tasks while distinct dirs run concurrently, mid-flight revise does not kill running tool, stopping task 1 spares sibling task and unblocks queued same-dir task', async () => {
+  it('Scenario 2: same canonical workspace runs concurrently, foreground stays fast, mid-flight revise does not kill running tool, and stopping one task spares siblings', async () => {
     const home = makeHome('s2')
     const dirA = join(home, 'ws-alpha')
     const dirALink = join(home, 'ws-alpha-link')
@@ -294,7 +294,7 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
           return textStream('bg2-completed-cleanly')
         }
         if (options.sessionId === 'sess-s2-bg-same') {
-          return textStream('bg-same-dir-completed-after-lock-released')
+          return textStream('bg-same-dir-completed-concurrently')
         }
         return textStream('ok')
       },
@@ -318,10 +318,9 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         logicalAddress: 'task:task-s2-1',
         sessionId: 'sess-s2-bg1',
         workspaceDir: dirA,
-        workspaceMode: 'write',
         priority: 'background',
       }).work
-      // Same canonical workspace via symlink -> MUST serialize behind bg1.
+      // Same canonical workspace via symlink runs alongside bg1.
       const bgSame = rt.coordDb.createWork({
         workId: 'task-s2-same',
         kind: 'task',
@@ -329,7 +328,6 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         logicalAddress: 'task:task-s2-same',
         sessionId: 'sess-s2-bg-same',
         workspaceDir: dirALink,
-        workspaceMode: 'write',
         priority: 'background',
       }).work
       // Distinct canonical workspace -> MUST run in parallel with bg1.
@@ -340,27 +338,25 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         logicalAddress: 'task:task-s2-2',
         sessionId: 'sess-s2-bg2',
         workspaceDir: dirB,
-        workspaceMode: 'write',
         priority: 'background',
       }).work
       assert.equal(bg1.workspaceDir, bgSame.workspaceDir, 'symlink workspaceDir must canonicalize identically')
       assert.notEqual(bg1.workspaceDir, bg2.workspaceDir)
 
       rt.coordDb.receiveMessage({ workId: bg1.workId, kind: 'request', bodyPreview: 'Run slow build 1', wake: true })
-      rt.coordDb.receiveMessage({ workId: bgSame.workId, kind: 'request', bodyPreview: 'Run serialized write on same dir', wake: true })
+      rt.coordDb.receiveMessage({ workId: bgSame.workId, kind: 'request', bodyPreview: 'Run concurrently on same dir', wake: true })
       rt.coordDb.receiveMessage({ workId: bg2.workId, kind: 'request', bodyPreview: 'Run slow build 2 on distinct dir', wake: true })
       await rt.kickScheduler()
 
-      // 2a: Distinct-dir write tasks run concurrently; same-canonical-dir write task stays serialized.
-      await waitUntil(() => startedTools.has('bg1-turn1') && startedTools.has('bg2-turn1'))
-      assert.equal(
-        llmCalls.filter(c => c.sessionId === 'sess-s2-bg-same').length,
-        0,
-        'same canonical writable workspace (symlink) must serialize behind running write task',
+      // 2a: Same-canonical-dir and distinct-dir work all run concurrently.
+      await waitUntil(() =>
+        startedTools.has('bg1-turn1')
+        && startedTools.has('bg2-turn1')
+        && rt.coordDb.getWork(bgSame.workId).status === 'done',
       )
-      assert.equal(rt.coordDb.getWork(bgSame.workId).status, 'queued')
+      assert.equal(llmCalls.filter(c => c.sessionId === 'sess-s2-bg-same').length, 1)
 
-      // 2b: Foreground fast-path executes immediately without being blocked by bg1's write workspace lock.
+      // 2b: Foreground fast-path executes immediately alongside background work.
       rt.coordDb.receiveMessage({ workId: fg.workId, kind: 'request', bodyPreview: 'What is 2+2?', wake: true })
       await rt.kickScheduler({ workId: fg.workId })
       await waitUntil(() =>
@@ -389,9 +385,8 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         llmCalls.filter(c => c.sessionId === 'sess-s2-bg2').every(c => !c.userTexts.some(t => t.includes('Include VAT breakdown'))),
         'revision for task-s2-1 must never leak to task-s2-2',
       )
-      assert.equal(llmCalls.filter(c => c.sessionId === 'sess-s2-bg-same').length, 0, 'same-dir task still serialized during bg1 turn 2')
 
-      // 2d: Stopping task-s2-1 cancels ONLY task-s2-1, spares sibling task-s2-2, AND unblocks queued bgSame!
+      // 2d: Stopping task-s2-1 cancels ONLY task-s2-1 and spares both siblings.
       await rt.abortWorkExecution(bg1.workId, { reason: 'User stopped task 1' })
       await waitUntil(() =>
         rt.coordDb.getWork(bg1.workId).status === 'stopped'
@@ -570,7 +565,6 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         botId: 'botB',
         logicalAddress: 'task:work-b-from-a',
         sessionId: 'sess-s3-b-a',
-        workspaceMode: 'isolated',
       })
       rt.coordDb.createWork({
         workId: 'work-b-from-d',
@@ -578,7 +572,6 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         botId: 'botB',
         logicalAddress: 'task:work-b-from-d',
         sessionId: 'sess-s3-b-d',
-        workspaceMode: 'isolated',
       })
       rt.coordDb.createWork({
         workId: 'work-b-cancelled',
@@ -586,10 +579,9 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         botId: 'botB',
         logicalAddress: 'task:work-b-cancelled',
         sessionId: 'sess-s3-b-cancel',
-        workspaceMode: 'isolated',
       })
 
-      // 3a: A and D delegate concurrently to B's isolated peer sessions.
+      // 3a: A and D delegate concurrently to B's separate peer sessions.
       rt.coordDb.createCall({
         callId: 'call-a-b',
         parentWorkId: fgA.workId,
@@ -1715,7 +1707,6 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         originKind: 'im',
         imOrigin,
         status: 'waiting',
-        workspaceMode: 'isolated',
       }).work
 
       const apiRun1 = rt.coordDb.createWork({
@@ -1728,7 +1719,6 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
         apiRunId: 'run_v1_99',
         apiIdempotencyKey: 'tok1:botA:idem-99',
         apiMeta: { tokenName: 'ci-runner', mode: 'task' },
-        workspaceMode: 'isolated',
       })
       assert.equal(apiRun1.created, true)
       const apiRunDup = rt.coordDb.createWork({

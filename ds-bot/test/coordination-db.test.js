@@ -744,32 +744,6 @@ test('DSH D2 delivery attempt keys and crash reconciliation (not_found, interrup
   assert.equal(db.peekReady({ botId: 'botA' }).some(r => r.workId === taskPaused.workId), false)
 })
 
-test('workspace serial policy for writable tasks vs parallel readonly/isolated tasks', (t) => {
-  const { db } = makeDb(t)
-  const wWrite1 = db.createWork({ botId: 'botA', kind: 'task', workspaceDir: '/repo', workspaceMode: 'write' }).work
-  const wWrite2 = db.createWork({ botId: 'botB', kind: 'task', workspaceDir: '/repo', workspaceMode: 'write' }).work
-  const wRead = db.createWork({ botId: 'botC', kind: 'task', workspaceDir: '/repo', workspaceMode: 'read' }).work
-  const wIso = db.createWork({ botId: 'botD', kind: 'task', workspaceDir: '/repo-wt', workspaceMode: 'isolated' }).work
-
-  for (const w of [wWrite1, wWrite2, wRead, wIso]) {
-    db.receiveMessage({ workId: w.workId, kind: 'request', bodyPreview: 'run' })
-  }
-
-  const c1 = db.claimReady({ respectWorkspaceLock: true })
-  assert.equal(c1.work.workId, wWrite1.workId)
-
-  const c2 = db.claimReady({ respectWorkspaceLock: true })
-  assert.equal(c2.work.workId, wRead.workId)
-  const c3 = db.claimReady({ respectWorkspaceLock: true })
-  assert.equal(c3.work.workId, wIso.workId)
-  const c4 = db.claimReady({ respectWorkspaceLock: true })
-  assert.equal(c4, undefined)
-
-  db.yieldWork({ workId: wWrite1.workId, claimToken: c1.claimToken, ackThroughSeq: c1.claimedInboxSeq })
-  const c5 = db.claimReady({ respectWorkspaceLock: true })
-  assert.equal(c5.work.workId, wWrite2.workId)
-})
-
 test('readonly mode safely reads WAL snapshot from active writer, blocks all mutations, and install(rt) upgrades on adopt', (t) => {
   const { db: writer, dir, path } = makeDb(t)
   const fg = writer.ensureForegroundWork({ botId: 'botA', sessionId: 's1' }).work
@@ -965,14 +939,14 @@ test('idempotent migration from legacy state.json, inflight.json, and api-runs.j
   assert.equal(snapAfter.ready.length, snapBefore.ready.length)
 })
 
-test('verifier regressions: foreground chain isolation, reconcileDeliveryStatus edge cases, ask unblock on terminal target, chain revision stagnation, workspace lock vs foreground, and readonly schema check', (t) => {
+test('verifier regressions: foreground chain isolation, reconcileDeliveryStatus edge cases, ask unblock on terminal target, chain revision stagnation, and readonly schema check', (t) => {
   const { db, path } = makeDb(t)
 
   // 1. P0 #1: Tasks spawned from foreground own independent causal chains; pausing task1 never pauses foreground or task2.
   const fg = db.ensureForegroundWork({ botId: 'botA', sessionId: 'fg-s', workspaceDir: '/ws' }).work
-  const task1 = db.createWork({ botId: 'botA', kind: 'task', parentWorkId: fg.workId, workspaceDir: '/ws', workspaceMode: 'write' }).work
+  const task1 = db.createWork({ botId: 'botA', kind: 'task', parentWorkId: fg.workId, workspaceDir: '/ws' }).work
   const task1Sub = db.createWork({ botId: 'botB', kind: 'task', parentWorkId: task1.workId }).work
-  const task2 = db.createWork({ botId: 'botA', kind: 'task', parentWorkId: fg.workId, workspaceDir: '/ws', workspaceMode: 'read' }).work
+  const task2 = db.createWork({ botId: 'botA', kind: 'task', parentWorkId: fg.workId, workspaceDir: '/ws' }).work
   assert.equal(task1.rootWorkId, task1.workId)
   assert.equal(task1Sub.rootWorkId, task1.workId)
   assert.equal(task2.rootWorkId, task2.workId)
@@ -995,12 +969,11 @@ test('verifier regressions: foreground chain isolation, reconcileDeliveryStatus 
   assert.equal(db.getWork(fg.workId).status, 'queued')
   assert.equal(db.getWork(task2.workId).status, 'queued')
 
-  // 4. P0 #4: Running background write task does NOT block foreground chat on same workspaceDir.
-  const bgWrite = db.createWork({ botId: 'botA', kind: 'task', workspaceDir: '/ws', workspaceMode: 'write' }).work
+  const bgWrite = db.createWork({ botId: 'botA', kind: 'task', workspaceDir: '/ws' }).work
   db.receiveMessage({ workId: bgWrite.workId, kind: 'request', bodyPreview: 'bg write' })
-  const bgWriteClaim = db.claimReady({ workId: bgWrite.workId, respectWorkspaceLock: true })
+  const bgWriteClaim = db.claimReady({ workId: bgWrite.workId })
   assert.equal(bgWriteClaim.work.workId, bgWrite.workId)
-  const fgClaim = db.claimReady({ botId: 'botA', respectWorkspaceLock: true })
+  const fgClaim = db.claimReady({ botId: 'botA' })
   assert.equal(fgClaim.work.workId, fg.workId)
 
   // 2. P0 #2: reconcileDeliveryStatus on failed foreground releases claim (never sticks in running).
@@ -1049,20 +1022,6 @@ test('verifier regressions: foreground chain isolation, reconcileDeliveryStatus 
   assert.deepEqual(stopA.wokenAskers, [askerB.workId])
   assert.equal(db.getWork(askerB.workId).status, 'queued')
   assert.equal(db.listWaits({ workId: askerB.workId, status: 'open' }).length, 0)
-
-  // 7. P1 #7: claimReady scans past >100 workspace-blocked writable tasks to find a readonly task,
-  //    and readonly openCoordinationDb enforces PRAGMA user_version check.
-  const holder = db.createWork({ botId: 'botX', kind: 'task', workspaceDir: '/busy-ws', workspaceMode: 'write' }).work
-  db.receiveMessage({ workId: holder.workId, kind: 'request', bodyPreview: 'hold lock' })
-  db.claimReady({ workId: holder.workId, respectWorkspaceLock: true })
-  for (let i = 0; i < 105; i += 1) {
-    const blocked = db.createWork({ botId: 'botX', kind: 'task', workspaceDir: '/busy-ws', workspaceMode: 'write' }).work
-    db.receiveMessage({ workId: blocked.workId, kind: 'request', bodyPreview: `blocked-${i}` })
-  }
-  const tailRead = db.createWork({ botId: 'botX', kind: 'task', workspaceDir: '/busy-ws', workspaceMode: 'read' }).work
-  db.receiveMessage({ workId: tailRead.workId, kind: 'request', bodyPreview: 'readonly tail' })
-  const tailClaim = db.claimReady({ botId: 'botX', respectWorkspaceLock: true })
-  assert.equal(tailClaim.work.workId, tailRead.workId)
 
   // Readonly schema version guard: newer user_version throws structured coordination/schema_newer.
   const futureDir = tempDir('dsb-coord-future-')
