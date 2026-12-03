@@ -215,6 +215,17 @@ test('job-list, job-read and job-kill reach a job of the conversation\'s earlier
     const killed = await call('job-kill', { sessionId: 'w2', jobId: 'job-1' })
     assert.equal(killed.ok, true)
     assert.deepEqual(jobs.store.get('job-1').kills, ['cancelled by the user'])
+    // Final job retirement must also hand the old Session back to the new session pool.
+    const archived = []
+    const released = []
+    ctx.workspaceRegistry = { archiveSession: async id => { archived.push(id) } }
+    const releaseSession = rt.releaseSession
+    rt.releaseSession = (...args) => { released.push(args); return releaseSession(...args) }
+    await rt.adoptJobParts()
+    assert.deepEqual(archived, ['w1'])
+    assert.deepEqual(released, [['w1', { reason: 'part-switched' }]])
+    assert.deepEqual(rt.jobPartsOf('w2'), [])
+    assert.equal(rt.state.jobParts, undefined)
   } finally {
     await ctx.dispose()
     rmSync(home, { recursive: true, force: true, maxRetries: 5 })

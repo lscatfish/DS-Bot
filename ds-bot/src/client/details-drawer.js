@@ -9,7 +9,7 @@ import { drawerMenuKeys } from './side-model.js'
 import { BotSettingsForm, InlineText } from './bot-settings.js'
 import { GroupSettingsForm, GroupTodos, ROOM_MODES, roomSubtitle, shownMode } from './group-settings.js'
 import { ModelMenu, modelOf } from './model-menu.js'
-import { FolderMenu } from './folder-menu.js'
+import { WorkingFolders } from './folder-menu.js'
 import { MemoryRow } from './memory-panel.js'
 import { ScheduleSummary } from './schedules.js'
 import { useGlide, useMorph } from './motion.js'
@@ -17,7 +17,7 @@ import { MemberApprovals, MemberState, MembersHead, NewMemberPart, StopMemberWor
 import { canSetGoal, goalView, hasGoalAdmin } from './goal.js'
 import { PermissionPicker, presetDanger, presetName } from './permission-picker.js'
 import { TaskBoard } from './task-board.js'
-import { DetailsTaskList, isActiveTask, taskCountsOf, tasksForChat } from './bot-tasks.js'
+import { GroupDelegations } from './group-delegations.js'
 import { BotConnectors } from './connectors.js'
 import { ComputerView } from './computer.js'
 import { useEscape } from './overlay-hooks.js'
@@ -81,50 +81,21 @@ function useFreshParts(places, tick, actions) {
 }
 const memberPlace = (botId, roomId) => ({ botId, roomId })
 
-// The Bot's context on the user's own hand: a fresh part with a handoff or blank, or a
-// checkpoint in place. A working Bot starts no new part. Its turn can move to the
-// background first; the new part starts once the fresh foreground is there.
-function ContextRow({ bot, part, running, roster, actions, useWork, run, attempt }) {
-  const [ask, setAsk] = useState(null)
-  const [moving, setMoving] = useState(false)
-  const background = useWork?.(work => work.canBackground?.[part]) ?? null
+function ContextRow({ bot, part, running, roster, actions, run }) {
   const place = { botId: bot.id, sessionId: part }
   const isFresh = useFreshParts([place], running, actions)
   const fresh = isFresh(place)
-  // The question is for a working Bot only: once it is idle the buttons act at once.
-  useEffect(() => { if (!running) setAsk(null) }, [running])
   if (roster.readOnly || typeof actions.startNewPart !== 'function') return null
-  // Without a part, the host takes the Bot's current one.
-  const start = (blank, sessionId) => run(actions.startNewPart(bot.id, { sessionId, blank }))
+  const start = blank => run(actions.startNewPart(bot.id, { sessionId: part, blank }))
   const condense = () => run(actions.condenseNow(bot.id, part))
   const working = t('The Bot is working; wait for it to finish or stop it first')
   const alreadyNew = t('This conversation is already new: nothing has arrived in it since it started')
-  const moveThenStart = async () => {
-    const blank = ask.blank
-    setMoving(true)
-    // The turn keeps this part as its background task, so the fresh foreground is another
-    // part. With no history to carry it is already new, and the host refuses a second move.
-    const moved = await attempt(actions.moveToBackground(bot.id, part, background.turn))
-    if (moved !== undefined) {
-      await run(actions.startNewPart(bot.id, { blank }).catch((error) => {
-        if (error?.code !== 'bot/fresh') throw error
-      }))
-    }
-    setMoving(false)
-    setAsk(null)
-  }
   return h('div', { className: 'bt-drawer-model' },
     h('div', { className: 'bt-section-title' }, t('Context')),
     h('div', { className: 'bt-actions' },
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving || fresh, title: fresh ? alreadyNew : t('A new part with a handoff note and the latest messages'), onClick: () => (running ? setAsk({ blank: false }) : void start(false, part)) }, t('New session')),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving || fresh, title: fresh ? alreadyNew : t('A new part that starts empty'), onClick: () => (running ? setAsk({ blank: true }) : void start(true, part)) }, t('Blank session')),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: running || moving, title: running ? working : t('Write a checkpoint and stay in this part'), onClick: () => void condense() }, t('Condense now'))),
-    ask === null ? null : h('div', { className: 'bt-actions', role: 'status' },
-      h('span', { className: 'bt-note' }, t('{name} is working', { name: bot.name })),
-      background !== null && typeof actions.moveToBackground === 'function'
-        ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving, onClick: () => void moveThenStart() }, t('Move to background and start anew'))
-        : null,
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => setAsk(null) }, t('Wait'))))
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: running || fresh, title: running ? working : fresh ? alreadyNew : t('A new part with a handoff note and the latest messages'), onClick: () => void start(false) }, t('New session')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: running || fresh, title: running ? working : fresh ? alreadyNew : t('A new part that starts empty'), onClick: () => void start(true) }, t('Blank session')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: running, title: running ? working : t('Write a checkpoint and stay in this part'), onClick: () => void condense() }, t('Condense now'))))
 }
 
 // The Bot's browser inside the details page: its tabs as small window cards in the
@@ -270,6 +241,7 @@ function GroupOverview({ room, roster, actions, usage, useWork, useComputer, ope
         key: member.id, member, entry: entries.find(item => item.id === member.id), room, roster, actions,
         fresh: isFresh(memberPlace(member.id, room.id)),
       })))),
+    h(GroupDelegations, { key: 'delegations', room, roster, actions, useWork }),
     h('div', { key: 'tasks' }, h(TaskBoard, { room, roster, actions })),
     h('div', { key: 'goal' }, h('div', { className: 'bt-section-title' }, t('Goal')),
       h('div', { className: 'bt-kv' },
@@ -303,8 +275,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const part = owner ? currentPart(owner) : sessionId
   const isMainBot = isMainOf(roster, owner?.id)
   const [tab, setTab] = useState(
-    startTab === 'tasks' ? 'tasks'
-      : startTab === 'computer' && owner && roster.computer?.enabled === true ? 'computer'
+    startTab === 'computer' && owner && roster.computer?.enabled === true ? 'computer'
       : startTab === 'browser' && owner ? 'browser'
       : 'details',
   )
@@ -318,17 +289,13 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   useEscape(cancelRename, editing)
   const [error, setError] = useState('')
   const bot = owner
-  const chatTasks = bot || room ? tasksForChat({ bot, room, roster }) : []
-  const activeTaskCount = chatTasks.filter(isActiveTask).length
-  // Tab sets: Tasks appears as its own clean tab only when this chat has background tasks.
   const tabs = [
     'details',
-    ...(chatTasks.length > 0 ? ['tasks'] : []),
     ...(bot ? ['browser'] : []),
     ...(bot && roster.computer?.enabled === true ? ['computer'] : []),
   ]
   const activeTab = tabs.includes(tab) ? tab : 'details'
-  const glide = useGlide(`${activeTab}:${tabs.join(',')}`, { axis: 'both', syncKey: `${tabs.map(key => t(TAB_LABELS[key])).join(',')}:${activeTaskCount}` })
+  const glide = useGlide(`${activeTab}:${tabs.join(',')}`, { axis: 'both', syncKey: tabs.map(key => t(TAB_LABELS[key])).join(',') })
   // The settings view comes in from the right and the overview back from the left; a
   // new tab clears from a blur. The first view arrives with the panel.
   const last = useRef({ view, tab: activeTab, move: undefined })
@@ -342,13 +309,12 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const doing = useActivity(map => map[bot?.id ?? sessionId])
   const { fgApproval, bgApproval } = useBotApprovals(bot?.id, useWork, useComputer)
   const handoff = useBotHandoff(bot?.id, useBrowserHolds, useComputer)
-  const botTaskCounts = bot ? taskCountsOf({ bot }) : { active: 0, waitingApproval: 0 }
   const botMarkState = bot ? dmMarkState({
     running,
     doing,
     failed,
-    background: botTaskCounts.active > 0,
-    waitingApproval: botTaskCounts.waitingApproval > 0,
+    background: false,
+    waitingApproval: false,
     fgApproval,
     bgApproval,
     handoff,
@@ -358,10 +324,6 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const run = promise => Promise.resolve(promise)
     .then(() => { setError(''); return true })
     .catch(failure => { setError(failure?.message ?? String(failure)); return false })
-  // As `run`, and hands back what the action answered.
-  const attempt = promise => Promise.resolve(promise)
-    .then((value) => { setError(''); return value })
-    .catch(failure => { setError(failure?.message ?? String(failure)); return undefined })
   const errorLine = error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null
   if ((bot || room) && view === 'settings') {
     return [
@@ -429,16 +391,14 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
     tabs.length > 1 ? h('div', { key: 'tabs', ref: glide.box, className: 'bt-tabs', role: 'tablist', 'data-move': side },
       h('span', { ref: glide.thumb, className: 'bt-thumb', 'aria-hidden': true }),
       tabs.map(key => h('button', { key, type: 'button', role: 'tab', className: 'bt-tab', 'aria-selected': activeTab === key, onClick: () => setTab(key) },
-        t(TAB_LABELS[key]),
-        key === 'tasks' && activeTaskCount > 0 ? h('span', { className: 'bt-tab-badge' }, activeTaskCount) : null))) : null,
+        t(TAB_LABELS[key])))) : null,
     h('div', { key: `body:${activeTab}`, className: 'bt-drawer-body', 'data-move': move },
       errorLine,
-      activeTab === 'tasks' ? h(DetailsTaskList, { tasks: chatTasks, sessionId, showBot: room !== undefined, actions, run }) : null,
       room && activeTab === 'details' ? h(GroupOverview, { room, roster, actions, usage, useWork, useComputer, openSettings: () => setView('settings') }) : null,
       bot && activeTab === 'computer' ? h(ComputerView, { bot, actions, hooks: { useComputer } }) : null,
       bot && activeTab === 'details' ? [
         h(RunStats, { key: 'stats', bot, part, running, actions }),
-        h(ContextRow, { key: 'context', bot, part, running, roster, actions, useWork, run, attempt }),
+        h(ContextRow, { key: 'context', bot, part, running, roster, actions, run }),
         h('div', { key: 'model', className: 'bt-drawer-model' },
           h('div', { className: 'bt-section-title' }, t('Model')),
           h(ModelMenu, { bot, roster, actions, run, wide: true, inline: true }),
@@ -448,7 +408,17 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
         h(BotConnectors, { key: 'connectors', bot, roster, actions, run }),
         h('div', { key: 'folder', className: 'bt-drawer-model' },
           h('div', { className: 'bt-section-title' }, t('Working folder')),
-          h(FolderMenu, { value: bot.workDir, actions, run, wide: true, onPick: workDir => run(actions.updateBot(bot.id, { workDir })) })),
+          h(WorkingFolders, {
+            workDir: bot.workDir,
+            extraDirs: bot.extraDirs ?? [],
+            multiple: bot.private !== true,
+            compact: true,
+            wide: true,
+            actions,
+            run,
+            disabled: roster.readOnly === true,
+            onChange: patch => run(actions.updateBot(bot.id, patch)),
+          })),
         roster.readOnly
           ? (bot.instructions ? h(About, { key: `about:${bot.id}`, text: bot.instructions }) : null)
           : h(About, {

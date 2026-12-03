@@ -340,6 +340,12 @@ test('every Bot shows its context controls and no Sessions list, local-agent Bot
   const engine = drawer('a', actions, { ...roster, byId: { a: { id: 'a', name: 'Writer', sessionId: 'a', engine: 'claude-code', parts: ['a-old'] } } })
   assert.doesNotMatch(textOf(engine), /Sessions/)
   assert.deepEqual(shown(engine), labels)
+  const context = named(plain, 'ContextRow')[0]
+  const busy = context.type({ ...context.props, running: true })
+  for (const button of buttonsOf(busy)) {
+    assert.equal(button.props.disabled, true)
+    assert.match(button.props.title, /wait for it to finish or stop it first/)
+  }
   // A host without the actions shows no control.
   assert.deepEqual(shown(drawer('a', {})), [])
 })
